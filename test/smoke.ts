@@ -209,6 +209,11 @@ for (const p of ['/icon.png', '/icon-192.png', '/apple-touch-icon.png', '/favico
   check(manifest.name === 'Research Methods Library' && manifest.icons.length === 3, 'web manifest lists the icons');
   const landing = await (await fetch(`${base}/`)).text();
   check(['og:image', 'twitter:card', 'rel="icon"', 'rel="manifest"', 'rel="canonical"'].every((t) => landing.includes(t)), 'landing page has icon, manifest, canonical, and link-preview tags');
+  check(['Claude Code', 'ChatGPT', 'Gemini CLI', 'Mistral Le Chat', 'Windsurf', 'serverUrl', 'context_servers'].every((t) => landing.includes(t)), 'landing page covers the major assistants');
+  const tagged = await (await fetch(`${base}/?src=book-data-analysis`)).text();
+  check(tagged.includes(`${base}/mcp?src=book-data-analysis`) && tagged.includes(`gemini mcp add --transport http research-methods &#34;${base}/mcp?src=book-data-analysis&#34;`), 'landing page carries an allowed ?src= label into the setup steps');
+  const untagged = await (await fetch(`${base}/?src=%3Cscript%3E`)).text();
+  check(!untagged.includes('<script>') && !untagged.includes('mcp?src='), 'landing page ignores an unknown ?src= label');
 }
 
 // --- usage counts and analytics ------------------------------------------------

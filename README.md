@@ -14,7 +14,7 @@ A Model Context Protocol server that grounds AI assistants in methodological tex
 
 The Research Methods Library is a [Model Context Protocol](https://modelcontextprotocol.io) (MCP) server. Given a research question, it recommends candidate designs, states their identifying assumptions, returns runnable R and Python code, and supplies a formatted citation for every source consulted. Its index contains approximately 19,000 sections from 9 books, 2 R packages, and the author's research articles (listed under [Sources](#sources)) covering causal inference, econometrics, experimental design, meta-analysis, marketing research, credit scoring, machine learning, and artificial intelligence.
 
-The server works with Claude, ChatGPT, Amazon Bedrock AgentCore, Cursor, Visual Studio Code, and any other MCP-compatible client. Access is free and requires no account or API key.
+The server works with Claude, ChatGPT, Gemini, Mistral Le Chat, Perplexity, Microsoft Copilot Studio, GitHub Copilot, Cursor, Windsurf, Zed, Claude Code, Gemini CLI, OpenAI Codex, Amazon Bedrock AgentCore, and any other client that can add a remote MCP server. Access is free and requires no account or API key.
 
 ## Installation
 
@@ -26,22 +26,21 @@ The server works with Claude, ChatGPT, Amazon Bedrock AgentCore, Cursor, Visual 
 
 | Client | Configuration |
 | --- | --- |
-| Claude (web, desktop, and mobile) | Settings → Connectors → **Add custom connector**; enter the endpoint |
+| Claude (web, desktop, and mobile) | Settings → Connectors → Add custom connector; paste the endpoint. |
+| ChatGPT (web; Plus, Pro, Business, Enterprise, and Edu) | Settings → Apps (or Connectors) → Advanced: turn on developer mode, then create a connector of type MCP server with the endpoint and no authentication. In a chat, turn it on from the + menu. |
+| Gemini (gemini.google.com) | Settings → Connectors → Custom (on the web, where your account offers custom connectors); paste the endpoint. |
+| Mistral Le Chat | Connectors → Add connector → Custom MCP connector; enter a name and the endpoint, with no authentication. |
+| Perplexity (Pro, Max, and Enterprise) | Settings → Connectors → Custom connector → Remote; enter a name and the endpoint, with no authentication. |
+| Microsoft Copilot Studio | In an agent: Tools → Add a tool → New tool → Model Context Protocol; enter the endpoint, with no authentication. |
+| GitHub Copilot in Visual Studio Code | Use the Install in VS Code button, or run MCP: Add Server from the command palette and choose HTTP. |
+| Cursor | Use the Add to Cursor button. |
 | Claude Code | `claude mcp add --transport http research-methods https://research-methods-mcp.vercel.app/mcp` |
-| ChatGPT | Settings → enable developer mode → add a custom connector of type MCP server with the endpoint and no authentication |
+| Gemini CLI | `gemini mcp add --transport http research-methods https://research-methods-mcp.vercel.app/mcp` |
+| OpenAI Codex (CLI and IDE extension) | `codex mcp add research-methods --url https://research-methods-mcp.vercel.app/mcp` |
+| Windsurf | Add to `~/.codeium/windsurf/mcp_config.json` (Windsurf uses `serverUrl`), then refresh the MCP list: `{ "mcpServers": { "research-methods": { "serverUrl": "https://research-methods-mcp.vercel.app/mcp" } } }` |
+| Zed | Add to `settings.json`: `{ "context_servers": { "research-methods": { "url": "https://research-methods-mcp.vercel.app/mcp" } } }` |
 | Amazon Bedrock AgentCore | Add the endpoint as an MCP server target of an AgentCore Gateway, with no outbound authorization: `agentcore add gateway-target --name research-methods --type mcp-server --endpoint https://research-methods-mcp.vercel.app/mcp --gateway <gateway>`, then `agentcore deploy` |
-| Cursor, Visual Studio Code | Use the buttons above |
-| Windsurf, Cline, Zed, and other clients | Add the following JSON to the client's MCP configuration |
-
-```json
-{
-  "mcpServers": {
-    "research-methods": {
-      "url": "https://research-methods-mcp.vercel.app/mcp"
-    }
-  }
-}
-```
+| Cline, JetBrains AI Assistant, LM Studio, and most other MCP clients | Add the following to the client's MCP configuration: `{ "mcpServers": { "research-methods": { "url": "https://research-methods-mcp.vercel.app/mcp" } } }` |
 <!-- install:end -->
 
 ## Example queries

@@ -76,6 +76,9 @@ function page(title: string, body: string, path = '/', track = true): string {
 </main></body></html>`;
 }
 
+/** A URL as a shell argument: quoted once it has a query, since zsh (the macOS default) globs `?`. */
+const shellArg = (url: string) => (url.includes("?") ? `"${url}"` : url);
+
 /** One-click install links. The https redirect forms also work inside GitHub READMEs. */
 export function installLinks(endpoint: string) {
   const name = 'research-methods';
@@ -83,14 +86,83 @@ export function installLinks(endpoint: string) {
   return {
     cursor: `https://cursor.com/en/install-mcp?name=${name}&config=${encodeURIComponent(cursorConfig)}`,
     vscode: `https://insiders.vscode.dev/redirect/mcp/install?name=${name}&config=${encodeURIComponent(JSON.stringify({ type: 'http', url: endpoint }))}`,
-    claudeCode: `claude mcp add --transport http ${name} ${endpoint}`,
+    claudeCode: `claude mcp add --transport http ${name} ${shellArg(endpoint)}`,
     json: JSON.stringify({ mcpServers: { [name]: { url: endpoint } } }, null, 2),
     stdio: JSON.stringify({ mcpServers: { [name]: { command: 'npx', args: ['-y', SERVER_NAME] } } }, null, 2),
   };
 }
 
-export function landingPage(lib: Library, origin: string): string {
-  const endpoint = `${origin}/mcp`;
+/**
+ * How to add the server in each assistant, one entry per client, for the landing page,
+ * the README install block, and llms.txt. `steps` marks code with backticks; `config`
+ * is a block of code to paste. Menu names change often, so steps name the setting and
+ * not every click.
+ */
+export interface ClientSetup {
+  name: string;
+  steps: string;
+  config?: string;
+}
+
+export function clientSetups(endpoint: string): ClientSetup[] {
+  const l = installLinks(endpoint);
+  return [
+    { name: 'Claude (web, desktop, and mobile)', steps: 'Settings → Connectors → Add custom connector; paste the endpoint.' },
+    {
+      name: 'ChatGPT (web; Plus, Pro, Business, Enterprise, and Edu)',
+      steps: 'Settings → Apps (or Connectors) → Advanced: turn on developer mode, then create a connector of type MCP server with the endpoint and no authentication. In a chat, turn it on from the + menu.',
+    },
+    {
+      name: 'Gemini (gemini.google.com)',
+      steps: 'Settings → Connectors → Custom (on the web, where your account offers custom connectors); paste the endpoint.',
+    },
+    { name: 'Mistral Le Chat', steps: 'Connectors → Add connector → Custom MCP connector; enter a name and the endpoint, with no authentication.' },
+    { name: 'Perplexity (Pro, Max, and Enterprise)', steps: 'Settings → Connectors → Custom connector → Remote; enter a name and the endpoint, with no authentication.' },
+    { name: 'Microsoft Copilot Studio', steps: 'In an agent: Tools → Add a tool → New tool → Model Context Protocol; enter the endpoint, with no authentication.' },
+    { name: 'GitHub Copilot in Visual Studio Code', steps: 'Use the Install in VS Code button, or run MCP: Add Server from the command palette and choose HTTP.' },
+    { name: 'Cursor', steps: 'Use the Add to Cursor button.' },
+    { name: 'Claude Code', steps: `\`${l.claudeCode}\`` },
+    { name: 'Gemini CLI', steps: `\`gemini mcp add --transport http research-methods ${shellArg(endpoint)}\`` },
+    { name: 'OpenAI Codex (CLI and IDE extension)', steps: `\`codex mcp add research-methods --url ${shellArg(endpoint)}\`` },
+    {
+      name: 'Windsurf',
+      steps: 'Add to `~/.codeium/windsurf/mcp_config.json` (Windsurf uses `serverUrl`), then refresh the MCP list:',
+      config: JSON.stringify({ mcpServers: { 'research-methods': { serverUrl: endpoint } } }, null, 2),
+    },
+    {
+      name: 'Zed',
+      steps: 'Add to `settings.json`:',
+      config: JSON.stringify({ context_servers: { 'research-methods': { url: endpoint } } }, null, 2),
+    },
+    {
+      name: 'Amazon Bedrock AgentCore',
+      steps: 'Add the endpoint as an MCP server target of an AgentCore Gateway, with no outbound authorization:',
+      config: `agentcore add gateway-target --name research-methods --type mcp-server --endpoint ${shellArg(endpoint)} --gateway <gateway>\nagentcore deploy`,
+    },
+    {
+      name: 'Cline, JetBrains AI Assistant, LM Studio, and most other MCP clients',
+      steps: "Add the following to the client's MCP configuration:",
+      config: l.json,
+    },
+  ];
+}
+
+/** A setup entry on one line, for Markdown tables and llms.txt: JSON collapsed, commands as separate code spans. */
+export function setupInline(c: ClientSetup): string {
+  if (!c.config) return c.steps;
+  const config = c.config.startsWith('{')
+    ? `\`${c.config.replace(/\s*\n\s*/g, ' ')}\``
+    : c.config.split('\n').map((line) => `\`${line}\``).join(', then ');
+  return `${c.steps} ${config}`;
+}
+
+/** `code` spans in a setup step as HTML. */
+const stepHtml = (s: string) => esc(s).replace(/`([^`]+)`/g, (_, c) => (c.length > 60 ? `<pre><code>${c}</code></pre>` : `<code>${c}</code>`));
+
+export function landingPage(lib: Library, origin: string, src?: string): string {
+  // A source label (book sites link here with ?src=book-<id>) carries into every
+  // address on the page, so a reader's connection is counted for the link they followed.
+  const endpoint = `${origin}/mcp${src ? `?src=${encodeURIComponent(src)}` : ''}`;
   const links = installLinks(endpoint);
   const sources = lib.index.sources
     .map((s) => `<div class="card"><h3><a href="${esc(s.site)}">${esc(s.title)}</a></h3><p>${esc(s.summary)}</p><p>${s.languages.map((l) => (l === 'r' ? 'R' : l[0].toUpperCase() + l.slice(1))).join(', ')} · ${s.sections.toLocaleString('en-US')} sections</p></div>`)
@@ -102,14 +174,12 @@ export function landingPage(lib: Library, origin: string): string {
 <div class="endpoint"><pre><code id="ep">${esc(endpoint)}</code></pre><button onclick="navigator.clipboard.writeText(document.getElementById('ep').textContent)">Copy URL</button></div>
 <div class="badges"><a href="${esc(links.cursor)}">Add to Cursor</a><a href="${esc(links.vscode)}">Install in VS Code</a></div>
 
-<h2>Installation</h2>
+<h2 id="setup">Installation</h2>
+<p>The endpoint works in any assistant that can add a remote MCP server. Where a step says "the endpoint", paste the address above.</p>
 <dl>
-<dt>Claude (web, desktop, and mobile)</dt><dd>Settings → Connectors → Add custom connector; enter the endpoint URL above.</dd>
-<dt>Claude Code</dt><dd><pre><code>${esc(links.claudeCode)}</code></pre></dd>
-<dt>ChatGPT</dt><dd>Enable developer mode in Settings, add a custom connector of type MCP server with the endpoint URL above, and select no authentication.</dd>
-<dt>Amazon Bedrock AgentCore</dt><dd>Add the endpoint as an MCP server target of an AgentCore Gateway, with no outbound authorization:<pre><code>agentcore add gateway-target --name research-methods --type mcp-server --endpoint ${esc(endpoint)} --gateway &lt;gateway&gt;
-agentcore deploy</code></pre></dd>
-<dt>Cursor, Visual Studio Code, Windsurf, Cline, Zed, and other MCP clients</dt><dd>Use the buttons above, or add the following to the client's MCP configuration:<pre><code>${esc(links.json)}</code></pre></dd>
+${clientSetups(endpoint)
+  .map((c) => `<dt>${esc(c.name)}</dt><dd>${stepHtml(c.steps)}${c.config ? `<pre><code>${esc(c.config)}</code></pre>` : ''}</dd>`)
+  .join('\n')}
 ${NPM_PUBLISHED ? `<dt>Local installation (requires Node.js 20 or later)</dt><dd><pre><code>${esc(links.stdio)}</code></pre></dd>` : ''}
 </dl>
 

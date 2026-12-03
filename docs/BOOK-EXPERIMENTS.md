@@ -58,6 +58,14 @@ The book sites (id, repository folder next to this one, site):
   `README.md` in this repository (but with this book's `?src=` endpoint), and a link to
   https://research-methods-mcp.vercel.app/.
 - Keep it small and quiet; it must not push chapter content down on phones.
+- Revision (prepared 2026-12-02, branch `feat/all-assistants-box` in each book): the
+  sentence names Claude, ChatGPT, Gemini, Copilot, Cursor, "or any assistant that supports
+  MCP"; the "Setup for other assistants" link becomes a closed `<details>` with one-line
+  steps for Claude, ChatGPT, Gemini, Le Chat, Perplexity, Copilot Studio, Claude Code,
+  Gemini CLI, and Codex, and a link to `https://research-methods-mcp.vercel.app/?src=book-<id>#setup`
+  (the landing page carries the label into every command). The closed box is the same
+  height. Record the date each book ships it: E3 readings after that date measure the
+  revised box.
 
 ### E7 (start 2026-11-23): pages AI assistants can cite
 

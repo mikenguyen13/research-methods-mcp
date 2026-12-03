@@ -5,7 +5,7 @@ import { createMcpHandler } from '@modelcontextprotocol/server';
 import { FAVICON_ICO_BASE64, ICON_PNG_BASE64, ICON_SVG, OG_PNG_BASE64 } from './icon.ts';
 import type { Library } from './library.ts';
 import { verifyGithubOidc, type JwksFetcher, type OidcPolicy } from './oidc.ts';
-import { configureWebAnalytics, landingPage, privacyPage, statsPage, termsPage, type WebAnalytics } from './pages.ts';
+import { clientSetups, configureWebAnalytics, setupInline, landingPage, privacyPage, statsPage, termsPage, type WebAnalytics } from './pages.ts';
 import { createServer, HOMEPAGE, PUBLIC_ORIGIN, SERVER_DESCRIPTION, SERVER_NAME, SERVER_TITLE, VERSION } from './server.ts';
 import { describeCall, sourceLabel, usageFields, type UsageStore } from './usage.ts';
 
@@ -31,11 +31,7 @@ function llmsTxt(lib: Library): string {
     '',
     '## Connect',
     '',
-    `- Claude (web, desktop, and mobile): Settings > Connectors > Add custom connector, with the endpoint above.`,
-    `- Claude Code: \`claude mcp add --transport http research-methods ${endpoint}\``,
-    '- ChatGPT: enable developer mode, then add a custom connector of type MCP server with the endpoint above and no authentication.',
-    `- Amazon Bedrock AgentCore: add the endpoint as an MCP server target of an AgentCore Gateway with no outbound authorization (\`agentcore add gateway-target --name research-methods --type mcp-server --endpoint ${endpoint} --gateway <gateway>\`, then \`agentcore deploy\`).`,
-    `- Cursor, Visual Studio Code, Windsurf, Cline, Zed, and other MCP clients: {"mcpServers": {"research-methods": {"url": "${endpoint}"}}}`,
+    ...clientSetups(endpoint).map((c) => `- ${c.name}: ${setupInline(c)}`),
     '',
     '## Tools',
     '',
@@ -215,8 +211,10 @@ export function createApp(lib: Library, opts: AppOptions = {}): (req: Request) =
     const proto = req.headers.get('x-forwarded-proto') ?? url.protocol.replace(':', '');
     const origin = `${proto}://${req.headers.get('x-forwarded-host') ?? url.host}`;
     switch (path) {
-      case '/':
-        return html(landingPage(lib, origin));
+      case '/': {
+        const src = sourceLabel(url.searchParams.get('src'));
+        return html(landingPage(lib, origin, src === 'other' ? undefined : src));
+      }
       case '/privacy':
         return html(privacyPage(!!opts.usage));
       case '/terms':
