@@ -91,12 +91,12 @@ The authors distribute two Claude Code skills built on the method: [/quest](http
 | [causalverse: The All-in-One Causal Inference Toolkit](https://mikenguyen13.github.io/causalverse/) | R | 1,186 | Full text and function reference | GPL-3.0 |
 | [regsensitivity: Regression Sensitivity Analysis for Omitted Variable Bias](https://mikenguyen13.github.io/regsensitivity/) | R | 113 | Full text and function reference | MIT |
 | [Credit Scoring: Theory, Methods, and Practice](https://mikenguyen13.github.io/credit_score/) | Python | 2,659 | Full text | CC BY 4.0 text, MIT code |
-| [Marketing Research: A Technical and Academic Treatment](https://mikenguyen13.github.io/marketing_research/) | Python, R | 2,144 | Excerpts and code; full text on the website | All rights reserved text, MIT code |
+| [Marketing Research: A Technical and Academic Treatment](https://mikenguyen13.github.io/marketing_research/) | Python, R | 2,162 | Excerpts and code; full text on the website | All rights reserved text, MIT code |
 | [AI in Action: A Reference for Artificial Intelligence](https://mikenguyen13.github.io/ai_in_action/) | Julia, Python | 6,312 | Excerpts and code; full text on the website | All rights reserved |
-| [Advanced Data Analysis](https://advanced-data-analysis.netlify.app/) | Python, R | 1,834 | Full text | CC BY 4.0 |
-| [Applying Tidy Finance with Python to Vietnam](https://mikenguyen13.github.io/tidy_finance_vn/) | Python | 1,407 | Excerpts and code; full text on the website | All rights reserved |
+| [Advanced Data Analysis](https://advanced-data-analysis.netlify.app/) | Python, R | 1,835 | Full text | CC BY 4.0 |
+| [Applying Tidy Finance with Python to Vietnam](https://mikenguyen13.github.io/tidy_finance_vn/) | Python | 1,423 | Excerpts and code; full text on the website | All rights reserved |
 | [Tài Chính Ứng Dụng với Python](https://mikenguyen13.github.io/tidy_finance_vn_vi/) | Python | 1,310 | Excerpts and code; full text on the website | All rights reserved |
-| [Social Science Theory: A Field Guide to the Theories, Effects, and Frameworks Behind Research and Business](https://mikenguyen13.github.io/social-theory/) | R | 1,118 | Full text | CC BY 4.0 text, MIT code |
+| [Social Science Theory: A Field Guide to the Theories, Effects, and Frameworks Behind Research and Business](https://mikenguyen13.github.io/social-theory/) | R | 1,126 | Full text | CC BY 4.0 text, MIT code |
 | [Meta-Analysis: A Practical and Modern Guide with R](https://mikenguyen13.github.io/meta_analysis/) | R | 438 | Full text | CC BY-NC-SA 4.0 |
 | [Research Articles and Publications](https://orcid.org/0000-0002-3432-8595) | — | 7 | Abstracts, DOIs, and citations | Publishers' terms |
 
