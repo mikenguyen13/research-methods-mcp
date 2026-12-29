@@ -198,6 +198,10 @@ ${NPM_PUBLISHED ? `<dt>Local installation (requires Node.js 20 or later)</dt><dd
 <dt><code>get_code</code></dt><dd>Runnable R, Python, or Julia code for a task.</dd>
 <dt><code>cite</code></dt><dd>References in APA, Chicago, MLA, Harvard, BibTeX, or RIS for the sections consulted.</dd>
 <dt><code>list_sources</code></dt><dd>The works in the library: textbooks, R packages, and research articles.</dd>
+<dt><code>audit_inference</code></dt><dd>A checklist for seven kinds of inferential error: measurement, data-generating process, causality, sample size and variance, missing data, outliers, and data visualization.</dd>
+<dt><code>check_statistics</code></dt><dd>Checks computed from reported numbers: p-values, GRIM, power, attenuation, sensitivity to confounding, and missing-data bounds.</dd>
+<dt><code>check_data</code></dt><dd>Screens one variable for missing data, outliers, and distributional problems.</dd>
+<dt><code>check_chart</code></dt><dd>Checks a Vega-Lite chart for misleading design.</dd>
 </dl>
 
 <h2>Prompts</h2>
@@ -227,7 +231,7 @@ export function privacyPage(usageCounts = false): string {
 <h1>Privacy policy</h1>
 <p class="lede">In brief: the service has no user accounts, does not track individuals, and stores no information about its users.</p>
 <h2>What the service receives</h2>
-<p>When an AI assistant calls a tool, the service receives the tool's arguments: a search query, a section identifier, a topic, or a citation style. These are used to look up an answer in a read-only index of published works, and the result is returned.</p>
+<p>When an AI assistant calls a tool, the service receives the tool's arguments: a search query, a section identifier, a topic, a citation style, or, for the checking tools, summary statistics, the values of one variable, or a chart specification. These are used to look up an answer in a read-only index of published works or to compute a result, which is returned. Do not send names, identifiers, or confidential records to the checking tools.</p>
 <h2>What the service stores</h2>
 <p>Tool arguments are processed in memory and are not written to a database or log by this service. There are no user accounts or advertising.</p>
 ${usageCounts ? `<p>The service keeps anonymous daily totals: how many times each tool and prompt was called, and the name each AI assistant application reports for itself when it connects (for example, <code>claude-ai</code> or <code>cursor</code>). When the connection address includes a source label chosen by this service for the place the address was published (for example, <code>?src=glama</code> for the Glama directory), the totals also count connections and tool calls per label; labels outside a fixed list are counted as "other". These totals contain no tool arguments, IP addresses, or identifiers of people or sessions, and are deleted after about 13 months.</p>` : ''}

@@ -63,7 +63,7 @@ const APP_CLIENTS = [
   'mistral', 'jetbrains', 'junie', 'coda-agent-runtime', 'trae', 'qodo', 'augment', 'witsy',
 ];
 
-const TOOLS = ['search', 'fetch', 'choose_method', 'get_code', 'cite', 'list_sources', 'other'];
+const TOOLS = ['search', 'fetch', 'choose_method', 'get_code', 'cite', 'list_sources', 'audit_inference', 'check_statistics', 'check_data', 'check_chart', 'other'];
 /** Columns of the hand-kept experiment log (one row per experiment in the growth plan). */
 const EXPERIMENTS_HEADER = ['id', 'channel', 'change', 'metric', 'start', 'end', 'baseline', 'target', 'result', 'decision'];
 interface PlannedExperiment {

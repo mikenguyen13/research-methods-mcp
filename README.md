@@ -69,10 +69,30 @@ Each response links to the specific section consulted and carries the citation o
 | `get_code` | Runnable R, Python, or Julia code for a task, with the packages it uses. |
 | `cite` | References in APA, Chicago, MLA, Harvard, BibTeX, or RIS for the sections consulted, deduplicated by work. |
 | `list_sources` | The works in the library (textbooks, R packages, and research articles), with topics, languages, licenses, and links. |
+| `audit_inference` | Checklist for seven kinds of inferential error, with diagnostics, remedies, packages, and readings for each. |
+| `check_statistics` | Checks computed from reported numbers: p-value recomputation, GRIM, power and Type S/M error, sample size, attenuation, E-value, robustness value, and worst-case bounds for missing outcomes. |
+| `check_data` | Screens one numeric variable for missing data, outliers, skewness, overdispersion, excess zeros, ceiling and floor effects, and heaping. |
+| `check_chart` | Checks a chart, given as a Vega-Lite specification, for truncated, inverted, or dual axes and other misleading design. |
 
-Prompts (slash commands in clients that support them): `plan_analysis`, `write_methods_section`, `explain_method`, `explore_alternatives` (see [Exploring alternatives](#exploring-alternatives)). Resources: the library catalog and a table of contents for each work.
+Prompts (slash commands in clients that support them): `plan_analysis`, `write_methods_section`, `explain_method`, `audit_study` (see [Auditing a study](#auditing-a-study)), `explore_alternatives` (see [Exploring alternatives](#exploring-alternatives)). Resources: the library catalog and a table of contents for each work.
 
 All tools are read-only. The server makes no calls to language models and stores no information about its users, only anonymous daily totals of tool calls and client applications; see the [privacy policy](https://research-methods-mcp.vercel.app/privacy).
+
+## Auditing a study
+
+`audit_inference` and the `audit_study` prompt review a study for seven kinds of inferential error. The calculators run on the server; the packages listed for each kind cover what needs the full data.
+
+| Kind of error | Checks run by the server |
+| --- | --- |
+| Measurement | Correction for attenuation; ceiling, floor, and heaping screens |
+| Data-generating process | Skewness, overdispersion, and excess-zero screens |
+| Causality | Robustness value (Cinelli and Hazlett 2020) and E-value (VanderWeele and Ding 2017); `choose_method` for a design |
+| Sample size and variance | Sample size and minimum detectable effect with clustering; power, Type S, and Type M error (Gelman and Carlin 2014); p-value recomputation; GRIM (Brown and Heathers 2017) |
+| Missing data | Missing share; worst-case bounds (Horowitz and Manski 2000) |
+| Outliers | Median-based and interquartile-range flags, with the effect on the mean |
+| Data visualization | Rules for misleading axes, scales, and missing uncertainty |
+
+Values passed to `check_data` are processed in memory and not stored. Identifying or confidential records should be analyzed locally instead.
 
 ## Exploring alternatives
 

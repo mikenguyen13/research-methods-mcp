@@ -18,6 +18,7 @@ import { resetJwksCache } from '../src/oidc.ts';
 import { configureWebAnalytics } from '../src/pages.ts';
 import { clientLabel, describeCall, sourceLabel, usageFields, type UsageStore } from '../src/usage.ts';
 import { bingCoverage, bingDate, bioMilestones, bookSites, coveringProperty, dedupe, MEASURES, mcpRows, orcidWorks, reachRows, scorecardRows, searchSites, seriesVolumes, storedCitations, withSite, workCitations } from '../scripts/sync-stats.ts';
+import { INFERENCE_ERRORS } from '../src/errors.ts';
 import { Library } from '../src/library.ts';
 import { loadLibrary } from '../src/load.ts';
 
@@ -62,7 +63,7 @@ check(/^https:\/\//.test(info?.websiteUrl ?? ''), 'serverInfo has a website URL'
 
 const { tools } = await client.listTools();
 const names = tools.map((t) => t.name).sort();
-check(JSON.stringify(names) === JSON.stringify(['choose_method', 'cite', 'fetch', 'get_code', 'list_sources', 'search']), `tool names: ${names}`);
+check(JSON.stringify(names) === JSON.stringify(['audit_inference', 'check_chart', 'check_data', 'check_statistics', 'choose_method', 'cite', 'fetch', 'get_code', 'list_sources', 'search']), `tool names: ${names}`);
 for (const t of tools) {
   check(t.annotations?.readOnlyHint === true && t.annotations?.destructiveHint === false && t.annotations?.openWorldHint === false, `${t.name}: annotations`);
   check(t.title && t.description && t.description.length > 60, `${t.name}: title and description`);
@@ -129,6 +130,71 @@ for (const [q, id] of expect) {
   check(ids.includes(id), `choose_method "${q}" -> expected ${id}, got ${ids.join(', ')}`);
 }
 
+// audit_inference: all seven kinds, with every curated section present in the index
+const audit = (await call('audit_inference', {})).structuredContent;
+check(audit?.errors.length === 7 && audit.sources.length > 0, 'audit_inference covers seven kinds of error');
+for (const e of INFERENCE_ERRORS) for (const id of e.sections) check(lib.byId.has(id), `audit_inference ${e.id}: section ${id} exists`);
+const auditR = (await call('audit_inference', { errors: ['outliers'], language: 'r' })).structuredContent;
+check(auditR?.errors.length === 1 && auditR.errors[0].packages.r.includes('robustbase') && !auditR.errors[0].packages.python, 'audit_inference filters by kind and language');
+
+// check_statistics: published or independently known values
+const near = (a: number, b: number, tol: number) => Math.abs(a - b) <= tol;
+const stat = async (args: Record<string, unknown>) => (await call('check_statistics', args)).structuredContent?.result;
+const pOf = async (args: Record<string, unknown>) => (await stat({ check: 'p_value', ...args })).p;
+check(near(await pOf({ test: 't', statistic: 2.228139, df1: 10 }), 0.05, 1e-6), 'p_value: t table');
+check(near(await pOf({ test: 'chi2', statistic: 3.841459, df1: 1 }), 0.05, 1e-6), 'p_value: chi2 table');
+check(near(await pOf({ test: 'chi2', statistic: 18.30704, df1: 10 }), 0.05, 1e-6), 'p_value: chi2 table, 10 df');
+check(near(await pOf({ test: 'f', statistic: 3.325835, df1: 5, df2: 10 }), 0.05, 1e-6), 'p_value: F table');
+check(near(await pOf({ test: 'z', statistic: -1.959964 }), 0.05, 1e-6), 'p_value: z');
+check(near(await pOf({ test: 'r', statistic: 0.576, df1: 10 }), 0.05, 1e-4), 'p_value: r table');
+const wrongP = await stat({ check: 'p_value', test: 't', statistic: 1.2, df1: 28, reported_p: 0.03 });
+check(wrongP.consistent === false && wrongP.decision_error === true, 'p_value: flags a decision error');
+check((await stat({ check: 'p_value', test: 't', statistic: 2.2, df1: 28, reported_p: 0.05, relation: '<' })).consistent === true, 'p_value: accepts p < .05');
+check((await stat({ check: 'grim', mean: 5.19, n: 28 })).possible === false && (await stat({ check: 'grim', mean: 5.18, n: 28 })).possible === true, 'grim: 5.19 is impossible and 5.18 possible at n = 28');
+const gc = await stat({ check: 'retrodesign', true_effect: 2, se: 8.1 });
+check(near(gc.power, 0.057, 0.001) && near(gc.type_s, 0.24, 0.01) && near(gc.exaggeration, 9.7, 0.2), `retrodesign: Gelman and Carlin (2014) example: ${JSON.stringify(gc)}`);
+check((await stat({ check: 'sample_size', effect: 0.5, sd: 1 })).n_per_arm === 64 && (await stat({ check: 'sample_size', effect: 0.2, sd: 1 })).n_per_arm === 394, 'sample_size: matches the t test for d = 0.5 and 0.2');
+check(near((await stat({ check: 'sample_size', n: 64, sd: 1 })).minimum_detectable_effect, 0.5, 0.002), 'sample_size: minimum detectable effect inverts the sample size');
+check((await stat({ check: 'sample_size', effect: 0.5, sd: 1, cluster_size: 21, icc: 0.05 })).n_per_arm === 128, 'sample_size: design effect of 2 doubles n');
+const ev = await stat({ check: 'e_value', risk_ratio: 3.9, ci_low: 1.8, ci_high: 8.7 });
+check(near(ev.e_value, 7.26, 0.01) && near(ev.e_value_ci, 3, 0.01), 'e_value: VanderWeele and Ding (2017) example');
+const rv = await stat({ check: 'robustness_value', statistic: 4.184, df1: 783 });
+check(near(rv.partial_r2, 0.022, 0.001) && near(rv.robustness_value, 0.139, 0.001) && near(rv.robustness_value_alpha, 0.076, 0.001), `robustness_value: Cinelli and Hazlett (2020) Darfur example: ${JSON.stringify(rv)}`);
+check(near((await stat({ check: 'attenuation', estimate: 0.3, kind: 'correlation', reliability_x: 0.8, reliability_y: 0.7 })).corrected, 0.4009, 0.0001), 'attenuation: Spearman correction');
+const mb = await stat({ check: 'missing_bounds', mean1: 0.6, observed1: 80, total1: 100, mean0: 0.5, observed0: 90, total0: 100, min: 0, max: 1 });
+check(near(mb.lower, -0.07, 1e-9) && near(mb.upper, 0.23, 1e-9), 'missing_bounds: worst-case bounds');
+const missingInput = await call('check_statistics', { check: 'grim', mean: 3 });
+check(missingInput.isError === true && /needs n/.test(missingInput.content[0].text ?? ''), 'check_statistics names the missing input');
+for (const bad of [{ check: 'missing_bounds', mean1: 2, observed1: 8, total1: 10, mean0: 0, observed0: 9, total0: 10, min: 0, max: 1 }, { check: 'robustness_value', statistic: 2, df1: 1 }, { check: 'e_value', risk_ratio: 2, ci_low: 3, ci_high: 4 }, { check: 'retrodesign', true_effect: 0, se: 1 }]) {
+  check((await call('check_statistics', bad)).isError === true, `check_statistics rejects impossible input: ${JSON.stringify(bad)}`);
+}
+
+// check_data
+const kinds = async (values: (number | null)[]) => {
+  const r = (await call('check_data', { values })).structuredContent;
+  return { r, kinds: (r?.findings ?? []).map((x: any) => x.error) as string[] };
+};
+const steady = Array.from({ length: 40 }, (_, i) => 50 + ((i * 7) % 13) + 0.25);
+check((await kinds(steady)).kinds.length === 0, 'check_data: a regular column triggers nothing');
+const dirty = await kinds([...steady, null, 900]);
+check(dirty.kinds.includes('missing_data') && dirty.kinds.includes('outliers') && dirty.r.outliers.length === 1 && dirty.r.outliers[0].position === 42, 'check_data: finds the missing value and the outlier by position');
+check((await kinds([...Array(60).fill(0), ...Array.from({ length: 40 }, (_, i) => 1 + (i % 12))])).kinds.includes('data_generating_process'), 'check_data: flags excess zeros');
+check((await kinds([5, 5, 5, 5])).kinds.includes('data_generating_process'), 'check_data: constant column');
+check((await call('check_data', { values: [1, null, null] })).isError === true, 'check_data: too few observed values is an error');
+
+// check_chart
+const rules = async (spec: Record<string, unknown>) => ((await call('check_chart', { spec })).structuredContent?.issues ?? []).map((i: any) => i.rule) as string[];
+const bar = (scale: object, extra: object = {}) => ({ mark: 'bar', encoding: { x: { field: 'g', type: 'nominal' }, y: { field: 'v', type: 'quantitative', scale } }, ...extra });
+check((await rules(bar({}))).length === 0, 'check_chart: a plain bar chart passes');
+check((await rules(bar({ domain: [90, 100] }))).includes('truncated_axis') && (await rules(bar({ zero: false }))).includes('truncated_axis'), 'check_chart: truncated bars');
+check((await rules(bar({ domain: [0, 5] }, { data: { values: [{ g: 'a', v: 9 }] } }))).includes('hidden_data'), 'check_chart: data outside the axis');
+check((await rules(bar({ type: 'log' }))).includes('nonlinear_length'), 'check_chart: bars on a log scale');
+check((await rules({ layer: [bar({}), { ...bar({}), mark: 'line' }], resolve: { scale: { y: 'independent' } } })).includes('dual_axis'), 'check_chart: dual axis');
+check(!(await rules({ mark: 'point', encoding: { x: { field: 'a', type: 'quantitative', scale: { zero: false } }, y: { field: 'b', type: 'quantitative', scale: { zero: false } } } })).includes('truncated_axis'), 'check_chart: scatter plots need no zero');
+const meanBar = { mark: 'bar', encoding: { x: { field: 'g', type: 'nominal' }, y: { field: 'v', aggregate: 'mean', type: 'quantitative' } } };
+check((await rules(meanBar)).includes('no_uncertainty') && !(await rules({ layer: [meanBar, { ...meanBar, mark: 'errorbar' }] })).includes('no_uncertainty'), 'check_chart: means need uncertainty unless a layer shows it');
+check((await call('check_chart', { spec: {} })).isError === true, 'check_chart: empty specification is an error');
+
 // get_code: language-specific code, with a fallback note when a language is missing
 const rCode = await call('get_code', { topic: 'group-time average treatment effects', language: 'r' });
 const rBlocks = (rCode.structuredContent?.results ?? []).flatMap((x: any) => x.blocks);
@@ -167,7 +233,7 @@ check((ls.structuredContent?.sources ?? []).length === lib.index.sources.length,
 
 // prompts and resources
 const { prompts } = await client.listPrompts();
-check(prompts.length === 4, 'four prompts');
+check(prompts.length === 5, 'five prompts');
 const pr = await client.getPrompt({ name: 'plan_analysis', arguments: { question: 'Does remote work raise productivity?' } });
 check(JSON.stringify(pr.messages).includes('choose_method'), 'plan_analysis prompt');
 const explore = async (args: Record<string, string>) => {
@@ -191,7 +257,7 @@ await client.close();
 const v1 = new V1Client({ name: 'smoke-v1', version: '1.0.0' });
 await v1.connect(new V1HttpTransport(new URL(`${base}/mcp`)));
 const v1Tools = await v1.listTools();
-check(v1Tools.tools.length === 6, '2025-protocol client lists tools');
+check(v1Tools.tools.length === 10, '2025-protocol client lists tools');
 const v1Res = (await v1.callTool({ name: 'search', arguments: { query: 'weak instruments' } })) as ToolResult;
 check((v1Res.structuredContent?.results ?? []).length > 0, '2025-protocol client calls search');
 await v1.close();
