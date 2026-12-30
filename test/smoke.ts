@@ -16,7 +16,7 @@ import { StreamableHTTPClientTransport as V1HttpTransport } from '@modelcontextp
 import { createApp } from '../src/http.ts';
 import { resetJwksCache } from '../src/oidc.ts';
 import { configureWebAnalytics } from '../src/pages.ts';
-import { clientLabel, describeCall, sourceLabel, usageFields, type UsageStore } from '../src/usage.ts';
+import { clientLabel, describeCall, sampleField, sourceLabel, usageFields, type UsageStore } from '../src/usage.ts';
 import { bingCoverage, bingDate, bioMilestones, bookSites, coveringProperty, dedupe, MEASURES, mcpRows, orcidWorks, reachRows, scorecardRows, searchSites, seriesVolumes, storedCitations, withSite, workCitations } from '../scripts/sync-stats.ts';
 import { Library } from '../src/library.ts';
 import { loadLibrary } from '../src/load.ts';
@@ -44,6 +44,58 @@ const loadMs = Date.now() - t0;
     const b = fresh.search(q, { limit: 10 }).map((h) => h.id).join('|');
     check(a === b && a.length > 0, `prebuilt search index matches a fresh build for "${q}"`);
   }
+}
+// The hosted function starts without the sections and loads them when a tool first needs them.
+{
+  let loads = 0;
+  const { records, ...rest } = lib.index;
+  const lazy = Library.lazy({ ...rest, sections: records.length }, async () => {
+    if (++loads === 1) throw new Error('first load fails');
+    return new Library(lib.index);
+  });
+  const lazyApp = createApp(lazy);
+  const rpc = async (method: string, params: Record<string, unknown> = {}) => {
+    const res = await lazyApp(new Request('http://x/mcp', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+    }));
+    const text = await res.text();
+    return JSON.parse(text.slice(text.indexOf('{')));
+  };
+  const get = async (p: string) => (await lazyApp(new Request(`http://x${p}`))).text();
+  await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'smoke', version: '1' } });
+  const listed = (await rpc('tools/list')).result?.tools ?? [];
+  await rpc('prompts/list');
+  await rpc('resources/list');
+  const sourcesAnswer = await rpc('tools/call', { name: 'list_sources', arguments: {} });
+  const full = createApp(lib);
+  for (const p of ['/', '/llms.txt', '/sitemap.xml', '/health']) {
+    check((await get(p)) === (await (await full(new Request(`http://x${p}`))).text()), `${p} is the same before the sections load`);
+  }
+  check(listed.length === 6 && sourcesAnswer.result?.structuredContent?.sources?.length === lib.index.sources.length, 'lists and list_sources answer before the sections load');
+  check(loads === 0, `connections, lists, and pages do not load the sections (${loads} loads)`);
+  const failed = await rpc('tools/call', { name: 'search', arguments: { query: 'weak instruments' } });
+  check(failed.error || failed.result?.isError, 'a failed section load is an error, not an empty answer');
+  const args: [string, Record<string, unknown>][] = [
+    ['search', { query: 'weak instruments' }],
+    ['fetch', { id: records[0].id }],
+    ['choose_method', { question: 'regression discontinuity at an age cutoff' }],
+    ['get_code', { topic: 'rdrobust bandwidth' }],
+    ['cite', { ids: [records[0].id] }],
+  ];
+  for (const [name, a] of args) {
+    // A fresh lazy library per tool, so each one proves it waits for the sections.
+    const one = createApp(Library.lazy({ ...rest, sections: records.length }, async () => lib));
+    const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: a } });
+    const ask = async (f: typeof one) => (await f(new Request('http://x/mcp', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body }))).text();
+    const [x, y] = [await ask(one), await ask(full)];
+    check(x === y && !x.includes('"isError":true'), `${name} answers the same from a lazy library`);
+  }
+  const toc = await rpc('resources/read', { uri: `rml://sources/${lib.index.sources[0].id}` });
+  check((toc.result?.contents?.[0]?.text ?? '').split('\n').length > 10, 'a table of contents loads the sections');
+  await Promise.all([rpc('tools/call', { name: 'search', arguments: { query: 'iv' } }), rpc('tools/call', { name: 'cite', arguments: {} })]);
+  check(loads === 2, `the sections load once after a failed try (${loads} loads)`);
 }
 const http = createHttpServer(toNodeHandler({ fetch: createApp(lib) }));
 await new Promise<void>((r) => http.listen(0, '127.0.0.1', r));
@@ -483,6 +535,29 @@ for (const p of ['/icon.png', '/icon-192.png', '/apple-touch-icon.png', '/favico
   const plainLanding = await (await plain(new Request('http://x/'))).text();
   check(!plainPrivacy.includes('anonymous daily totals') && !plainPrivacy.includes('Website analytics'), 'privacy page omits analytics that are not configured');
   check(!plainLanding.includes('googletagmanager') && !plainLanding.includes('/_vercel/insights'), 'landing page loads no analytics by default');
+  {
+    const h = (o: Record<string, string>) => new Headers(o);
+    check(sampleField('POST', h({ 'user-agent': 'Claude-User', 'mcp-protocol-version': '2026-07-28' }), { method: 'tools/list' }) === 'sampled:claude|2026-07-28|tools/list', 'a sampled request is counted by agent, protocol, and type');
+    check(sampleField('GET', h({ 'user-agent': 'node' })) === 'sampled:other|none|http-get', 'a sampled GET is counted');
+    check(
+      sampleField('POST', h({ 'user-agent': 'secret', 'mcp-protocol-version': 'secret' }), { method: 'secret', params: { x: 'secret' } }) === 'sampled:other|other|other',
+      'sampled fields come from fixed lists only',
+    );
+    check(sampleField('POST', h({}), [{ method: 'ping' }]) === 'sampled:other|none|batch' && sampleField('POST', h({}), null) === 'sampled:other|none|other', 'batches and junk are counted');
+    const run = async (sample: () => boolean) => {
+      const got: string[] = [];
+      const waits: Promise<unknown>[] = [];
+      const a = createApp(lib, { usage: { record: async (f) => void got.push(...f), recent: async () => [] }, waitUntil: (p) => waits.push(p), sample });
+      await a(new Request('http://x/mcp', { headers: { accept: 'text/event-stream' } }));
+      await a(new Request('http://x/mcp', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' }));
+      await Promise.all(waits);
+      return got.join();
+    };
+    check((await run(() => true)) === 'sampled:other|none|http-get,sampled:other|none|tools/list', 'sampled requests reach the store');
+    check((await run(() => false)) === '', 'requests outside the sample record nothing');
+    const { requests } = mcpRows([{ date: '2027-02-01', counts: { 'sampled:claude|2026-07-28|tools/list': 3 } }]);
+    check(JSON.stringify(requests) === '[["2027-02-01","claude","2026-07-28","tools/list",3,300]]', 'sampled requests become dashboard rows');
+  }
   check((await plain(new Request('http://x/stats?key=k3y'))).status === 404, '/stats does not exist without a usage store');
   check(configureWebAnalytics({ googleId: "G-X');alert(1)//" }) === undefined && !(await (await plain(new Request('http://x/'))).text()).includes('alert'), 'malformed measurement IDs are ignored');
 
@@ -559,6 +634,27 @@ for (const p of ['/icon.png', '/icon-192.png', '/apple-touch-icon.png', '/favico
     }),
   );
   const initText = await init.text();
+  // Lists can be kept for a day by 2026-07-28 clients; 2025-era answers carry no cache fields.
+  const list = async (method: string, modern: boolean) => {
+    const r = await createApp(lib)(
+      new Request('http://x/mcp', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...(modern ? { 'mcp-protocol-version': V, 'mcp-method': method } : {}) },
+        body: JSON.stringify({
+          jsonrpc: '2.0', id: 1, method,
+          params: modern ? { _meta: { 'io.modelcontextprotocol/protocolVersion': V, 'io.modelcontextprotocol/clientCapabilities': {} } } : {},
+        }),
+      }),
+    );
+    const t = await r.text();
+    return JSON.parse(t.slice(t.indexOf('{'))).result ?? {};
+  };
+  for (const m of ['server/discover', 'tools/list', 'prompts/list', 'resources/list', 'resources/templates/list']) {
+    const r = await list(m, true);
+    check(r.ttlMs === 86_400_000 && r.cacheScope === 'public', `${m} may be cached for a day: ttlMs ${r.ttlMs}, ${r.cacheScope}`);
+  }
+  const old = await list('tools/list', false);
+  check(old.tools?.length === 6 && !('ttlMs' in old), '2025-era tools/list is unchanged');
   const caps = JSON.parse(initText.slice(initText.indexOf('{'))).result?.capabilities ?? {};
   check(caps.tools?.listChanged === false && caps.prompts?.listChanged === false && caps.resources?.listChanged === false, `capabilities advertise no list changes: ${JSON.stringify(caps)}`);
 }

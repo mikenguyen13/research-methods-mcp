@@ -88,6 +88,12 @@ export interface MethodEntry {
   packages: { r?: string[]; python?: string[] };
 }
 
+/**
+ * Everything in the index except the sections: enough to answer connections, tool lists, and
+ * web pages. Written to data/core.json.gz by scripts/bundle.mjs.
+ */
+export type LibraryCore = Omit<LibraryIndex, 'records'> & { sections: number };
+
 export interface LibraryIndex {
   schema: 1;
   built: string;

@@ -7,7 +7,7 @@ import type { Library } from './library.ts';
 import { verifyGithubOidc, type JwksFetcher, type OidcPolicy } from './oidc.ts';
 import { clientSetups, configureWebAnalytics, setupInline, landingPage, privacyPage, statsPage, termsPage, type WebAnalytics } from './pages.ts';
 import { createServer, HOMEPAGE, PUBLIC_ORIGIN, SERVER_DESCRIPTION, SERVER_NAME, SERVER_TITLE, VERSION } from './server.ts';
-import { describeCall, sourceLabel, usageFields, type UsageStore } from './usage.ts';
+import { describeCall, SAMPLE_EVERY, sampleField, sourceLabel, usageFields, type UsageStore } from './usage.ts';
 
 /** Pages for search engines; lastmod is the index build date. */
 function sitemap(lib: Library): string {
@@ -46,7 +46,7 @@ function llmsTxt(lib: Library): string {
     '- plan_analysis, write_methods_section, explain_method: plan an analysis, draft a methods section, or explain a method, with references.',
     '- explore_alternatives: brainstorm research questions, designs, or cases away from the conventional answer, with random cues from Recoding-Decoding (Luo, King, Puett, and Smith 2026, https://gking.harvard.edu/quest/), then ground each idea in a design.',
     '',
-    `## Sources (${lib.index.records.length.toLocaleString('en-US')} sections)`,
+    `## Sources (${lib.sectionCount.toLocaleString('en-US')} sections)`,
     '',
     ...sources,
     '',
@@ -73,13 +73,17 @@ function withCors(res: Response): Response {
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
 }
 
-const html = (body: string) => new Response(body, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'public, max-age=3600' } });
+// Pages and icons change only with a deployment, which clears Vercel's CDN cache, so the CDN
+// keeps them for a day and repeat visits do not run the function. Other hosts ignore the header.
+const CDN = { 'vercel-cdn-cache-control': 'max-age=86400' };
+
+const html = (body: string) => new Response(body, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'public, max-age=3600', ...CDN } });
 
 // Clients and directories show the server's icon (from serverInfo.icons or the
 // site favicon) next to its name; link previews use the Open Graph image.
 const bytes = (b64: string) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
 const asset = (body: BodyInit, type: string) => () =>
-  new Response(body, { headers: { 'content-type': type, 'cache-control': 'public, max-age=86400', 'access-control-allow-origin': '*' } });
+  new Response(body, { headers: { 'content-type': type, 'cache-control': 'public, max-age=86400', 'access-control-allow-origin': '*', ...CDN } });
 const ASSETS: Record<string, () => Response> = {
   '/favicon.ico': asset(bytes(FAVICON_ICO_BASE64), 'image/x-icon'),
   '/icon.svg': asset(ICON_SVG, 'image/svg+xml'),
@@ -113,6 +117,8 @@ export interface AppOptions {
   verifyToken?: string;
   /** Where anonymous usage counts are kept; nothing is recorded without one. */
   usage?: UsageStore;
+  /** Whether to count this /mcp request by type; by default one in SAMPLE_EVERY, at random. */
+  sample?: () => boolean;
   /** Keeps a serverless function alive until the usage write finishes. */
   waitUntil?: (promise: Promise<unknown>) => void;
   /** Secret for the /stats page (passed as ?key=); the page does not exist without it. */
@@ -136,13 +142,15 @@ export function analyticsFromEnv(env: Record<string, string | undefined>): Pick<
 
 /**
  * Counts the tool, prompt, and client named in a POST to /mcp, and the URL's allowlisted
- * `?src=` label, without delaying the response.
+ * `?src=` label, without delaying the response. A sample of requests is also counted by type.
  */
-function recordUsage(body: Promise<unknown>, src: string | undefined, opts: AppOptions): void {
+function recordUsage(req: Request, body: Promise<unknown>, src: string | undefined, opts: AppOptions): void {
   const { usage } = opts;
   if (!usage) return;
+  const sampled = (opts.sample ?? (() => Math.random() < 1 / SAMPLE_EVERY))();
+  const { method, headers } = req;
   const pending = body
-    .then((b) => usage.record(usageFields(b, src)))
+    .then((b) => usage.record([...usageFields(b, src), ...(sampled ? [sampleField(method, headers, b)] : [])]))
     .catch((err: Error) => console.error('[usage]', err.message));
   opts.waitUntil?.(pending);
 }
@@ -203,9 +211,12 @@ export function createApp(lib: Library, opts: AppOptions = {}): (req: Request) =
     const path = url.pathname.replace(/\/+$/, '') || '/';
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
     if (path === '/mcp') {
-      if (req.method !== 'POST') return withCors(await mcp.fetch(req));
+      if (req.method !== 'POST') {
+        recordUsage(req, Promise.resolve(undefined), undefined, opts);
+        return withCors(await mcp.fetch(req));
+      }
       const body: Promise<unknown> = req.clone().json().catch(() => undefined);
-      recordUsage(body, sourceLabel(url.searchParams.get('src')), opts);
+      recordUsage(req, body, sourceLabel(url.searchParams.get('src')), opts);
       return withCors(watchSlow(await mcp.fetch(req), body));
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') return new Response('Method not allowed', { status: 405 });
@@ -229,13 +240,13 @@ export function createApp(lib: Library, opts: AppOptions = {}): (req: Request) =
       case '/stats.json':
         return statsJson(req, url, opts);
       case '/health':
-        return Response.json({ ok: true, name: SERVER_NAME, version: VERSION, sections: lib.index.records.length, built: lib.index.built });
+        return Response.json({ ok: true, name: SERVER_NAME, version: VERSION, sections: lib.sectionCount, built: lib.index.built });
       case '/robots.txt':
         return new Response(`User-agent: *\nAllow: /\n\nSitemap: ${PUBLIC_ORIGIN}/sitemap.xml\n`, { headers: { 'content-type': 'text/plain' } });
       case '/sitemap.xml':
-        return new Response(sitemap(lib), { headers: { 'content-type': 'application/xml', 'cache-control': 'public, max-age=86400' } });
+        return new Response(sitemap(lib), { headers: { 'content-type': 'application/xml', 'cache-control': 'public, max-age=86400', ...CDN } });
       case '/llms.txt':
-        return new Response(llmsTxt(lib), { headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'public, max-age=3600' } });
+        return new Response(llmsTxt(lib), { headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'public, max-age=3600', ...CDN } });
       default:
         return ASSETS[path]?.() ?? new Response('Not found', { status: 404 });
     }

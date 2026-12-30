@@ -7,16 +7,24 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { waitUntil } from '@vercel/functions';
 import { analyticsFromEnv, createApp } from './http.ts';
-import { Library } from './library.ts';
+import { gunzipText, Library } from './library.ts';
+import type { LibraryCore } from './types.ts';
 import { usageFromEnv } from './usage.ts';
 
 const dataDir = path.join(process.cwd(), 'data');
 
-// Loaded once per instance; concurrent first requests share the same promise.
-const app = (async () => {
+async function loadFull(): Promise<Library> {
   const index = await readFile(path.join(dataDir, 'index.json.gz'));
   const search = await readFile(path.join(dataDir, 'search.json.gz')).catch(() => undefined);
-  const lib = await Library.fromGzip(index, search);
+  return Library.fromGzip(index, search);
+}
+
+// Loaded once per instance; concurrent first requests share the same promise. An instance
+// starts from the small core file and loads the sections when a tool first needs them: the
+// free plan allows 4 hours of CPU, and connections, health checks, and pages never read them.
+const app = (async () => {
+  const core = JSON.parse(await gunzipText(await readFile(path.join(dataDir, 'core.json.gz')))) as LibraryCore;
+  const lib = Library.lazy(core, loadFull);
   return createApp(lib, {
     verifyPath: process.env.VERIFY_PATH,
     verifyToken: process.env.VERIFY_TOKEN,
