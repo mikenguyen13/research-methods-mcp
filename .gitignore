@@ -1,6 +1,7 @@
 node_modules/
 dist/
 data/index.json
+data/core.json.gz
 *.mcpb
 .env
 .claude/

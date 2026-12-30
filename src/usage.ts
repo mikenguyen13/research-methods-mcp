@@ -75,6 +75,35 @@ export function usageFields(body: unknown, src?: string): string[] {
   return fields;
 }
 
+/** One /mcp request in this many is counted by type (see sampleField). */
+export const SAMPLE_EVERY = 100;
+
+const PROTOCOLS = new Set(['2024-11-05', '2025-03-26', '2025-06-18', '2025-11-25', '2026-07-28']);
+const METHODS = new Set([
+  'initialize', 'notifications/initialized', 'notifications/cancelled', 'ping', 'server/discover', 'subscriptions/listen',
+  'tools/list', 'tools/call', 'prompts/list', 'prompts/get', 'resources/list', 'resources/templates/list', 'resources/read',
+  'completion/complete', 'logging/setLevel',
+]);
+
+/**
+ * Counter field for one sampled /mcp request: `sampled:<claude|other>|<protocol>|<type>`.
+ * Most requests are neither connections nor tool calls, so usageFields does not count them;
+ * the sample shows what they are at a hundredth of the writes. The user agent is reduced to
+ * whether it is Claude's, and every part comes from a fixed list.
+ */
+export function sampleField(httpMethod: string, headers: Headers, body?: unknown): string {
+  const agent = /^claude-user\b/i.test(headers.get('user-agent') ?? '') ? 'claude' : 'other';
+  const version = headers.get('mcp-protocol-version');
+  const protocol = version === null ? 'none' : PROTOCOLS.has(version) ? version : 'other';
+  const method = (body as { method?: unknown } | null | undefined)?.method;
+  const type =
+    httpMethod !== 'POST' ? (httpMethod === 'GET' || httpMethod === 'DELETE' ? `http-${httpMethod.toLowerCase()}` : 'other')
+    : Array.isArray(body) ? 'batch'
+    : typeof method === 'string' && METHODS.has(method) ? method
+    : 'other';
+  return `sampled:${agent}|${protocol}|${type}`;
+}
+
 /** The shape of a value for diagnostics: its type and size, never its content. */
 function shape(v: unknown): string {
   if (typeof v === 'string') return `${v.length} chars`;

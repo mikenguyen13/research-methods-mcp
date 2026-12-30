@@ -52,6 +52,11 @@ const markdown = (text: string, value: unknown) => ({
 
 const fail = (text: string) => ({ content: [{ type: 'text' as const, text }], isError: true });
 
+// The lists are the same for every client and change only with a deployment. Without a hint
+// the SDK marks them stale at once (ttlMs 0), so 2026-07-28 clients may ask again each time.
+// The cost: a client can miss a new tool for up to a day after it ships.
+const LIST_CACHE = { ttlMs: 86_400_000, cacheScope: 'public' } as const;
+
 export function createServer(lib: Library): McpServer {
   const sourceIds = [...lib.sources.keys()] as [string, ...string[]];
   const sourceList = lib.index.sources.map((s) => `${s.id} (${s.title})`).join('; ');
@@ -69,6 +74,13 @@ export function createServer(lib: Library): McpServer {
         tools: { listChanged: false },
         prompts: { listChanged: false },
         resources: { listChanged: false, subscribe: false },
+      },
+      cacheHints: {
+        'server/discover': LIST_CACHE,
+        'tools/list': LIST_CACHE,
+        'prompts/list': LIST_CACHE,
+        'resources/list': LIST_CACHE,
+        'resources/templates/list': LIST_CACHE,
       },
     },
   );
@@ -91,7 +103,10 @@ export function createServer(lib: Library): McpServer {
       }),
       annotations: { title: 'Search the research methods library', ...READ_ONLY },
     },
-    async ({ query, source, language, limit }) => json({ results: lib.search(query, { source, language, limit }) }),
+    async ({ query, source, language, limit }) => {
+      await lib.ready();
+      return json({ results: lib.search(query, { source, language, limit }) });
+    },
   );
 
   // --- fetch (OpenAI deep-research compatible) -------------------------------
@@ -107,6 +122,7 @@ export function createServer(lib: Library): McpServer {
       annotations: { title: 'Read a library section', ...READ_ONLY },
     },
     async ({ id }) => {
+      await lib.ready();
       const doc = lib.fetch(id);
       return doc ? json(doc) : fail(`No section with id "${id}". Use search to find section ids.`);
     },
@@ -127,6 +143,7 @@ export function createServer(lib: Library): McpServer {
       annotations: { title: 'Recommend analysis methods', ...READ_ONLY },
     },
     async ({ question, language, limit }) => {
+      await lib.ready();
       const methods = lib.methods(question, limit ?? 3).map((m) => lib.describeMethod(m, language));
       const related = lib.search(question, { limit: 5, language, campaign: 'choose_method' });
       if (!methods.length && !related.length) return fail('No matching methods. Try describing the data and how treatment was assigned.');
@@ -163,6 +180,7 @@ export function createServer(lib: Library): McpServer {
       annotations: { title: 'Get runnable R, Python, or Julia code', ...READ_ONLY },
     },
     async ({ topic, language, source, limit }) => {
+      await lib.ready();
       const { note, results } = lib.code(topic, { language, source, limit });
       if (!results.length) return fail(`No code found for "${topic}". Try a broader topic or another language.`);
       const lines: string[] = note ? [`> ${note}`, ''] : [];
@@ -190,6 +208,7 @@ export function createServer(lib: Library): McpServer {
       annotations: { title: 'Format references', ...READ_ONLY },
     },
     async ({ ids, style = 'apa' }) => {
+      await lib.ready();
       const wanted = ids?.length ? ids : sourceIds;
       const unknown: string[] = [];
       const sections: { id: string; title: string; url: string; cite_key: string }[] = [];
@@ -265,6 +284,7 @@ export function createServer(lib: Library): McpServer {
       annotations: { title: 'Audit a study for inferential errors', ...READ_ONLY },
     },
     async ({ errors, language }) => {
+      await lib.ready();
       const chosen = INFERENCE_ERRORS.filter((e) => !errors || errors.includes(e.id)).map(({ sections, packages, ...e }) => ({
         ...e,
         packages: language ? { [language]: packages[language as 'r' | 'python'] ?? [] } : packages,
@@ -341,6 +361,7 @@ export function createServer(lib: Library): McpServer {
     async ({ check, ...inputs }) => {
       const r = runStatisticCheck(check, inputs);
       if ('error' in r) return fail(r.error);
+      await lib.ready();
       const e = INFERENCE_ERRORS.find((x) => x.id === r.kind)!;
       const readings = lib.readings(e.sections, 'check_statistics');
       const lines = [r.conclusion, '', `**Assumes:** ${r.assumes}`, `**Method:** ${r.method}`, '**Readings:**', ...readings.map((s) => `- [${s.title}](${s.url}) (id: \`${s.id}\`)`)];
@@ -391,6 +412,7 @@ export function createServer(lib: Library): McpServer {
       const lines = r.issues.length
         ? r.issues.map((i) => `- **${i.severity}, ${i.rule}** (${i.where}): ${i.issue} ${i.fix}`)
         : ['No rule was triggered. The rules read the specification, not the picture, so overplotting, misleading titles, and selective samples still need a look.'];
+      await lib.ready();
       const readings = lib.readings(INFERENCE_ERRORS.find((e) => e.id === 'visualization')!.sections, 'check_chart');
       return markdown([...lines, '', '**Readings:**', ...readings.map((s) => `- [${s.title}](${s.url}) (id: \`${s.id}\`)`)].join('\n'), { ...r, readings });
     },
@@ -492,7 +514,10 @@ export function createServer(lib: Library): McpServer {
       `toc-${s.id}`,
       `rml://sources/${s.id}`,
       { title: `${s.title}: contents`, description: `Chapter and section outline of ${s.title}, with section ids.`, mimeType: 'text/markdown' },
-      (uri) => ({ contents: [{ uri: uri.href, mimeType: 'text/markdown', text: tableOfContents(lib, s.id) }] }),
+      async (uri) => {
+        await lib.ready();
+        return { contents: [{ uri: uri.href, mimeType: 'text/markdown', text: tableOfContents(lib, s.id) }] };
+      },
     );
   }
 
@@ -515,7 +540,7 @@ function uniqueWorks(lib: Library, ids: string[]): Work[] {
 function tableOfContents(lib: Library, source: string): string {
   const s = lib.sources.get(source)!;
   const lines = [`# ${s.title}`, '', s.summary, '', `Cite as: ${lib.sourceCitation(s)}`, ''];
-  for (const r of lib.index.records) {
+  for (const r of lib.byId.values()) {
     if (r.source !== source || r.level > 2) continue;
     lines.push(`${r.level === 1 ? '- ' : '  - '}${r.title} (\`${r.id}\`)`);
   }

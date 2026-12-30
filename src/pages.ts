@@ -167,7 +167,7 @@ export function landingPage(lib: Library, origin: string, src?: string): string 
   const sources = lib.index.sources
     .map((s) => `<div class="card"><h3><a href="${esc(s.site)}">${esc(s.title)}</a></h3><p>${esc(s.summary)}</p><p>${s.languages.map((l) => (l === 'r' ? 'R' : l[0].toUpperCase() + l.slice(1))).join(', ')} · ${s.sections.toLocaleString('en-US')} sections</p></div>`)
     .join('');
-  const total = lib.index.records.length.toLocaleString('en-US');
+  const total = lib.sectionCount.toLocaleString('en-US');
   return page(SERVER_TITLE, `
 <div class="brand"><img src="/icon.svg" alt="" width="48" height="48"><h1>${SERVER_TITLE}</h1></div>
 <p class="lede">A Model Context Protocol server that grounds AI assistants in ${total} sections of methodological texts on causal inference, econometrics, experimental design, marketing research, credit scoring, and artificial intelligence. Responses include study design recommendations, the assumptions to verify, runnable R and Python code, and a citation for every source. Access is free and requires no account or API key.</p>
@@ -234,7 +234,7 @@ export function privacyPage(usageCounts = false): string {
 <p>When an AI assistant calls a tool, the service receives the tool's arguments: a search query, a section identifier, a topic, a citation style, or, for the checking tools, summary statistics, the values of one variable, or a chart specification. These are used to look up an answer in a read-only index of published works or to compute a result, which is returned. Do not send names, identifiers, or confidential records to the checking tools.</p>
 <h2>What the service stores</h2>
 <p>Tool arguments are processed in memory and are not written to a database or log by this service. There are no user accounts or advertising.</p>
-${usageCounts ? `<p>The service keeps anonymous daily totals: how many times each tool and prompt was called, and the name each AI assistant application reports for itself when it connects (for example, <code>claude-ai</code> or <code>cursor</code>). When the connection address includes a source label chosen by this service for the place the address was published (for example, <code>?src=glama</code> for the Glama directory), the totals also count connections and tool calls per label; labels outside a fixed list are counted as "other". These totals contain no tool arguments, IP addresses, or identifiers of people or sessions, and are deleted after about 13 months.</p>` : ''}
+${usageCounts ? `<p>The service keeps anonymous daily totals: how many times each tool and prompt was called, and the name each AI assistant application reports for itself when it connects (for example, <code>claude-ai</code> or <code>cursor</code>). When the connection address includes a source label chosen by this service for the place the address was published (for example, <code>?src=glama</code> for the Glama directory), the totals also count connections and tool calls per label; labels outside a fixed list are counted as "other". For about one request in a hundred, chosen at random, the totals also count the type of request, the protocol version, and whether the application's user agent is Claude's. These totals contain no tool arguments, IP addresses, or identifiers of people or sessions, and are deleted after about 13 months.</p>` : ''}
 ${websiteAnalytics}
 <h2>Hosting provider</h2>
 <p>The hosting provider may keep standard request logs (such as IP address, time, and requested path) for security and operations, under its own privacy policy.</p>

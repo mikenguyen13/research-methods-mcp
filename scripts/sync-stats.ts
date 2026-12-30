@@ -30,6 +30,7 @@
 import { createSign } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import YAML from 'yaml';
+import { SAMPLE_EVERY } from '../src/usage.ts';
 
 /** Google Analytics 4 properties of the book sites (property id → label). */
 const GA_PROPERTIES: Record<string, string> = {
@@ -321,6 +322,7 @@ export function mcpRows(days: { date: string; counts: Record<string, number> }[]
   const daily: Row[] = [];
   const clients: Row[] = [];
   const sources: Row[] = [];
+  const requests: Row[] = [];
   for (const { date, counts } of days) {
     if (!Object.keys(counts).length) continue;
     // ?src= labels on the /mcp URL (src/usage.ts): connections and tool calls per label.
@@ -329,6 +331,8 @@ export function mcpRows(days: { date: string; counts: Record<string, number> }[]
     let app = 0;
     let bot = 0;
     for (const [field, n] of Object.entries(counts)) {
+      // One request in SAMPLE_EVERY, by type (src/usage.ts, sampleField).
+      if (field.startsWith('sampled:')) requests.push([date, ...field.slice(8).split('|'), n, n * SAMPLE_EVERY]);
       if (!field.startsWith('client:')) continue;
       const name = field.slice(7);
       const kind = clientKind(name);
@@ -349,7 +353,7 @@ export function mcpRows(days: { date: string; counts: Record<string, number> }[]
       counts['resource:read'] ?? 0,
     ]);
   }
-  return { daily, clients, sources };
+  return { daily, clients, sources, requests };
 }
 
 /** What this run wrote, for the summary tab. */
@@ -370,7 +374,7 @@ const written: {
 async function syncMcp(sheet: Sheet) {
   const stored = await sheet.read('mcp_daily');
   const dates = lastDays(stored.length ? RECENT_DAYS : BACKFILL_DAYS);
-  const { daily, clients, sources } = mcpRows(await mcpDays(dates));
+  const { daily, clients, sources, requests } = mcpRows(await mcpDays(dates));
   const fresh = new Set(dates);
   written.mcp = merge(stored, daily, fresh);
   await sheet.write(
@@ -382,6 +386,8 @@ async function syncMcp(sheet: Sheet) {
   await sheet.write('mcp_clients', ['date', 'client', 'kind', 'connections'], written.clients);
   written.mcpSrc = merge(await sheet.read('mcp_src'), sources, fresh);
   await sheet.write('mcp_src', ['date', 'src', 'connections', 'tool_calls'], written.mcpSrc);
+  const requestRows = merge(await sheet.read('mcp_requests'), requests, fresh);
+  await sheet.write('mcp_requests', ['date', 'agent', 'protocol', 'type', 'sampled', 'estimated_requests'], requestRows);
 }
 
 // ---------------------------------------------------------------- Book sites (GA4)
