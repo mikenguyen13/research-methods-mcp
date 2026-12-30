@@ -24,12 +24,16 @@ mcp.research-methods.deno.net, was deleted on 2026-11-09 after registry version
 paid plan; Cloudflare Workers allow only 10 ms of CPU per request on the free
 plan. The prebuilt search index keeps instance startup near 0.5 s on any host.
 
-The Hobby plan includes 4 hours of active CPU. Vercel warned at 90% on 2026-12-25 and
-disabled the deployment (HTTP 402) on 2026-12-29. Since then an instance starts from `data/core.json.gz`
-(the index without its sections, written by `npm run build`) and loads the sections
-only when a tool needs them, and the CDN caches the pages and icons. A paused Hobby
-team does not resume by itself: after the waiting period, resume the project in the
-Vercel dashboard.
+The Hobby plan includes, per 30 days, 1,000,000 CDN requests, 1,000,000 function
+invocations, and 4 hours of active CPU. All three reached 100% in December 2026, and
+Vercel paused the account on 2026-12-29 over CDN requests; its email gives 2027-01-28 as
+the date the pause ends. Vercel's documentation says a paused Hobby team does not resume
+by itself, so check the dashboard on that date.
+
+To save CPU, an instance starts from `data/core.json.gz` (the index without its sections,
+written by `npm run build`) and loads the sections only when a tool needs them, and the
+CDN caches the pages and icons. Neither lowers the number of CDN requests, so the source
+of the request volume still has to be found, or the endpoint moved or upgraded.
 
 The **Endpoint health** workflow checks `/health` daily and fails if the
 endpoint does not answer.
