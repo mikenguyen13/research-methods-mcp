@@ -93,6 +93,7 @@ re-read only the last three days. The sheet gets these tabs:
 | `mcp_daily` | day: connections (split into `app_connections` from AI applications and `bot_connections` from directory crawlers and monitors), tool calls, calls per tool, prompts, resource reads |
 | `mcp_clients` | day and client name, with its kind (`app` or `bot`) |
 | `mcp_src` | day and `?src=` label on the endpoint URL (see "Source labels" in `docs/LISTING.md`): connections, tool calls |
+| `mcp_requests` | day, agent (`claude` or `other`), protocol version, and request type: the count in a random sample of one `/mcp` request in 100, and the estimated total (100 times the count) |
 | `books_daily` | day and book site: active users, new users, sessions, views, engaged sessions |
 | `books_geo` | day, book, market (United States, Vietnam, Rest of world), country, and region (state or province): active users, views, engaged sessions; 120 days |
 | `books_sources` | day, book, channel, source, and medium: sessions, active users, views, engaged sessions; 120 days |

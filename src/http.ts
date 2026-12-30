@@ -7,7 +7,7 @@ import type { Library } from './library.ts';
 import { verifyGithubOidc, type JwksFetcher, type OidcPolicy } from './oidc.ts';
 import { clientSetups, configureWebAnalytics, setupInline, landingPage, privacyPage, statsPage, termsPage, type WebAnalytics } from './pages.ts';
 import { createServer, HOMEPAGE, PUBLIC_ORIGIN, SERVER_DESCRIPTION, SERVER_NAME, SERVER_TITLE, VERSION } from './server.ts';
-import { describeCall, sourceLabel, usageFields, type UsageStore } from './usage.ts';
+import { describeCall, SAMPLE_EVERY, sampleField, sourceLabel, usageFields, type UsageStore } from './usage.ts';
 
 /** Pages for search engines; lastmod is the index build date. */
 function sitemap(lib: Library): string {
@@ -117,6 +117,8 @@ export interface AppOptions {
   verifyToken?: string;
   /** Where anonymous usage counts are kept; nothing is recorded without one. */
   usage?: UsageStore;
+  /** Whether to count this /mcp request by type; by default one in SAMPLE_EVERY, at random. */
+  sample?: () => boolean;
   /** Keeps a serverless function alive until the usage write finishes. */
   waitUntil?: (promise: Promise<unknown>) => void;
   /** Secret for the /stats page (passed as ?key=); the page does not exist without it. */
@@ -140,13 +142,15 @@ export function analyticsFromEnv(env: Record<string, string | undefined>): Pick<
 
 /**
  * Counts the tool, prompt, and client named in a POST to /mcp, and the URL's allowlisted
- * `?src=` label, without delaying the response.
+ * `?src=` label, without delaying the response. A sample of requests is also counted by type.
  */
-function recordUsage(body: Promise<unknown>, src: string | undefined, opts: AppOptions): void {
+function recordUsage(req: Request, body: Promise<unknown>, src: string | undefined, opts: AppOptions): void {
   const { usage } = opts;
   if (!usage) return;
+  const sampled = (opts.sample ?? (() => Math.random() < 1 / SAMPLE_EVERY))();
+  const { method, headers } = req;
   const pending = body
-    .then((b) => usage.record(usageFields(b, src)))
+    .then((b) => usage.record([...usageFields(b, src), ...(sampled ? [sampleField(method, headers, b)] : [])]))
     .catch((err: Error) => console.error('[usage]', err.message));
   opts.waitUntil?.(pending);
 }
@@ -207,9 +211,12 @@ export function createApp(lib: Library, opts: AppOptions = {}): (req: Request) =
     const path = url.pathname.replace(/\/+$/, '') || '/';
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
     if (path === '/mcp') {
-      if (req.method !== 'POST') return withCors(await mcp.fetch(req));
+      if (req.method !== 'POST') {
+        recordUsage(req, Promise.resolve(undefined), undefined, opts);
+        return withCors(await mcp.fetch(req));
+      }
       const body: Promise<unknown> = req.clone().json().catch(() => undefined);
-      recordUsage(body, sourceLabel(url.searchParams.get('src')), opts);
+      recordUsage(req, body, sourceLabel(url.searchParams.get('src')), opts);
       return withCors(watchSlow(await mcp.fetch(req), body));
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') return new Response('Method not allowed', { status: 405 });

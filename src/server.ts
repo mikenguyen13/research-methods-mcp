@@ -46,6 +46,11 @@ const markdown = (text: string, value: unknown) => ({
 
 const fail = (text: string) => ({ content: [{ type: 'text' as const, text }], isError: true });
 
+// The lists are the same for every client and change only with a deployment. Without a hint
+// the SDK marks them stale at once (ttlMs 0), so 2026-07-28 clients may ask again each time.
+// The cost: a client can miss a new tool for up to a day after it ships.
+const LIST_CACHE = { ttlMs: 86_400_000, cacheScope: 'public' } as const;
+
 export function createServer(lib: Library): McpServer {
   const sourceIds = [...lib.sources.keys()] as [string, ...string[]];
   const sourceList = lib.index.sources.map((s) => `${s.id} (${s.title})`).join('; ');
@@ -63,6 +68,13 @@ export function createServer(lib: Library): McpServer {
         tools: { listChanged: false },
         prompts: { listChanged: false },
         resources: { listChanged: false, subscribe: false },
+      },
+      cacheHints: {
+        'server/discover': LIST_CACHE,
+        'tools/list': LIST_CACHE,
+        'prompts/list': LIST_CACHE,
+        'resources/list': LIST_CACHE,
+        'resources/templates/list': LIST_CACHE,
       },
     },
   );

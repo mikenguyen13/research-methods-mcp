@@ -32,8 +32,13 @@ by itself, so check the dashboard on that date.
 
 To save CPU, an instance starts from `data/core.json.gz` (the index without its sections,
 written by `npm run build`) and loads the sections only when a tool needs them, and the
-CDN caches the pages and icons. Neither lowers the number of CDN requests, so the source
-of the request volume still has to be found, or the endpoint moved or upgraded.
+CDN caches the pages and icons. Neither lowers the number of CDN requests. Vercel's
+firewall report shows that most requests come from the user agent `Claude-User` and go to
+`/mcp`; few of them are connections or tool calls. The server used to mark its lists as
+stale at once for 2026-07-28 clients; it now lets them keep the lists for a day
+(`LIST_CACHE` in `src/server.ts`), so a new tool can take a day to appear. Whether this
+lowers the volume is not yet known: check the `mcp_requests` tab after the endpoint is
+back, and upgrade or move the endpoint if it does not.
 
 The **Endpoint health** workflow checks `/health` daily and fails if the
 endpoint does not answer.
@@ -100,7 +105,7 @@ behind a reverse proxy.
 
 - **Categories / tags:** Research, Education, Data science, Statistics, Developer tools
 - **Icon:** `assets/icon.png` (512×512) and `assets/icon-400.png` (400×400, for Cline). The server serves the icon at https://research-methods-mcp.vercel.app/icon.png (512×512) and /icon.svg, a multi-size /favicon.ico, Apple touch and manifest icons, and a 1200×630 link-preview image at /og.png; it also advertises the icons in its MCP serverInfo. Use the icon.png URL wherever a directory asks for a custom icon URL. All of these are rendered from `assets/icon.svg` by `npm run build:icons`.
-- **Privacy policy:** https://research-methods-mcp.vercel.app/privacy. Since 2026-11-09 the hosted endpoint keeps anonymous daily usage totals (connections by client name, calls per tool; no arguments, IP addresses, or session identifiers) in Upstash Redis (`research-methods-usage`, connected to the Vercel project with the `KV` prefix) and the HTML pages load Vercel Web Analytics (cookieless); the policy describes both. Google Analytics is deliberately off to avoid cookies: a GA4 property "Research Methods Library" (`G-1CNQQCECR2`) exists in the maintainer's GA account but `GA_MEASUREMENT_ID` is not set. `STATS_KEY` is not set either, so `/stats` returns 404 (a key in a URL ends up in browser history and request logs); read the counts in Vercel → Storage → `research-methods-usage` → Browser. See "Usage analytics" in the README.
+- **Privacy policy:** https://research-methods-mcp.vercel.app/privacy. Since 2026-11-09 the hosted endpoint keeps anonymous daily usage totals (connections by client name, calls per tool, and a 1% sample of request types; no arguments, IP addresses, or session identifiers) in Upstash Redis (`research-methods-usage`, connected to the Vercel project with the `KV` prefix) and the HTML pages load Vercel Web Analytics (cookieless); the policy describes both. Google Analytics is deliberately off to avoid cookies: a GA4 property "Research Methods Library" (`G-1CNQQCECR2`) exists in the maintainer's GA account but `GA_MEASUREMENT_ID` is not set. `STATS_KEY` is not set either, so `/stats` returns 404 (a key in a URL ends up in browser history and request logs); read the counts in Vercel → Storage → `research-methods-usage` → Browser. See "Usage analytics" in the README.
 - **Terms of use:** https://research-methods-mcp.vercel.app/terms
 - **Support:** https://github.com/mikenguyen13/research-methods-mcp/issues
 - **Documentation:** https://github.com/mikenguyen13/research-methods-mcp#readme
