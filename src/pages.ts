@@ -167,7 +167,7 @@ export function landingPage(lib: Library, origin: string, src?: string): string 
   const sources = lib.index.sources
     .map((s) => `<div class="card"><h3><a href="${esc(s.site)}">${esc(s.title)}</a></h3><p>${esc(s.summary)}</p><p>${s.languages.map((l) => (l === 'r' ? 'R' : l[0].toUpperCase() + l.slice(1))).join(', ')} · ${s.sections.toLocaleString('en-US')} sections</p></div>`)
     .join('');
-  const total = lib.index.records.length.toLocaleString('en-US');
+  const total = lib.sectionCount.toLocaleString('en-US');
   return page(SERVER_TITLE, `
 <div class="brand"><img src="/icon.svg" alt="" width="48" height="48"><h1>${SERVER_TITLE}</h1></div>
 <p class="lede">A Model Context Protocol server that grounds AI assistants in ${total} sections of methodological texts on causal inference, econometrics, experimental design, marketing research, credit scoring, and artificial intelligence. Responses include study design recommendations, the assumptions to verify, runnable R and Python code, and a citation for every source. Access is free and requires no account or API key.</p>

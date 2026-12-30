@@ -45,6 +45,58 @@ const loadMs = Date.now() - t0;
     check(a === b && a.length > 0, `prebuilt search index matches a fresh build for "${q}"`);
   }
 }
+// The hosted function starts without the sections and loads them when a tool first needs them.
+{
+  let loads = 0;
+  const { records, ...rest } = lib.index;
+  const lazy = Library.lazy({ ...rest, sections: records.length }, async () => {
+    if (++loads === 1) throw new Error('first load fails');
+    return new Library(lib.index);
+  });
+  const lazyApp = createApp(lazy);
+  const rpc = async (method: string, params: Record<string, unknown> = {}) => {
+    const res = await lazyApp(new Request('http://x/mcp', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+    }));
+    const text = await res.text();
+    return JSON.parse(text.slice(text.indexOf('{')));
+  };
+  const get = async (p: string) => (await lazyApp(new Request(`http://x${p}`))).text();
+  await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'smoke', version: '1' } });
+  const listed = (await rpc('tools/list')).result?.tools ?? [];
+  await rpc('prompts/list');
+  await rpc('resources/list');
+  const sourcesAnswer = await rpc('tools/call', { name: 'list_sources', arguments: {} });
+  const full = createApp(lib);
+  for (const p of ['/', '/llms.txt', '/sitemap.xml', '/health']) {
+    check((await get(p)) === (await (await full(new Request(`http://x${p}`))).text()), `${p} is the same before the sections load`);
+  }
+  check(listed.length === 6 && sourcesAnswer.result?.structuredContent?.sources?.length === lib.index.sources.length, 'lists and list_sources answer before the sections load');
+  check(loads === 0, `connections, lists, and pages do not load the sections (${loads} loads)`);
+  const failed = await rpc('tools/call', { name: 'search', arguments: { query: 'weak instruments' } });
+  check(failed.error || failed.result?.isError, 'a failed section load is an error, not an empty answer');
+  const args: [string, Record<string, unknown>][] = [
+    ['search', { query: 'weak instruments' }],
+    ['fetch', { id: records[0].id }],
+    ['choose_method', { question: 'regression discontinuity at an age cutoff' }],
+    ['get_code', { topic: 'rdrobust bandwidth' }],
+    ['cite', { ids: [records[0].id] }],
+  ];
+  for (const [name, a] of args) {
+    // A fresh lazy library per tool, so each one proves it waits for the sections.
+    const one = createApp(Library.lazy({ ...rest, sections: records.length }, async () => lib));
+    const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: a } });
+    const ask = async (f: typeof one) => (await f(new Request('http://x/mcp', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body }))).text();
+    const [x, y] = [await ask(one), await ask(full)];
+    check(x === y && !x.includes('"isError":true'), `${name} answers the same from a lazy library`);
+  }
+  const toc = await rpc('resources/read', { uri: `rml://sources/${lib.index.sources[0].id}` });
+  check((toc.result?.contents?.[0]?.text ?? '').split('\n').length > 10, 'a table of contents loads the sections');
+  await Promise.all([rpc('tools/call', { name: 'search', arguments: { query: 'iv' } }), rpc('tools/call', { name: 'cite', arguments: {} })]);
+  check(loads === 2, `the sections load once after a failed try (${loads} loads)`);
+}
 const http = createHttpServer(toNodeHandler({ fetch: createApp(lib) }));
 await new Promise<void>((r) => http.listen(0, '127.0.0.1', r));
 const base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;

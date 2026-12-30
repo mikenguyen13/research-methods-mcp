@@ -85,7 +85,10 @@ export function createServer(lib: Library): McpServer {
       }),
       annotations: { title: 'Search the research methods library', ...READ_ONLY },
     },
-    async ({ query, source, language, limit }) => json({ results: lib.search(query, { source, language, limit }) }),
+    async ({ query, source, language, limit }) => {
+      await lib.ready();
+      return json({ results: lib.search(query, { source, language, limit }) });
+    },
   );
 
   // --- fetch (OpenAI deep-research compatible) -------------------------------
@@ -101,6 +104,7 @@ export function createServer(lib: Library): McpServer {
       annotations: { title: 'Read a library section', ...READ_ONLY },
     },
     async ({ id }) => {
+      await lib.ready();
       const doc = lib.fetch(id);
       return doc ? json(doc) : fail(`No section with id "${id}". Use search to find section ids.`);
     },
@@ -121,6 +125,7 @@ export function createServer(lib: Library): McpServer {
       annotations: { title: 'Recommend analysis methods', ...READ_ONLY },
     },
     async ({ question, language, limit }) => {
+      await lib.ready();
       const methods = lib.methods(question, limit ?? 3).map((m) => lib.describeMethod(m, language));
       const related = lib.search(question, { limit: 5, language, campaign: 'choose_method' });
       if (!methods.length && !related.length) return fail('No matching methods. Try describing the data and how treatment was assigned.');
@@ -157,6 +162,7 @@ export function createServer(lib: Library): McpServer {
       annotations: { title: 'Get runnable R, Python, or Julia code', ...READ_ONLY },
     },
     async ({ topic, language, source, limit }) => {
+      await lib.ready();
       const { note, results } = lib.code(topic, { language, source, limit });
       if (!results.length) return fail(`No code found for "${topic}". Try a broader topic or another language.`);
       const lines: string[] = note ? [`> ${note}`, ''] : [];
@@ -184,6 +190,7 @@ export function createServer(lib: Library): McpServer {
       annotations: { title: 'Format references', ...READ_ONLY },
     },
     async ({ ids, style = 'apa' }) => {
+      await lib.ready();
       const wanted = ids?.length ? ids : sourceIds;
       const unknown: string[] = [];
       const sections: { id: string; title: string; url: string; cite_key: string }[] = [];
@@ -328,7 +335,10 @@ export function createServer(lib: Library): McpServer {
       `toc-${s.id}`,
       `rml://sources/${s.id}`,
       { title: `${s.title}: contents`, description: `Chapter and section outline of ${s.title}, with section ids.`, mimeType: 'text/markdown' },
-      (uri) => ({ contents: [{ uri: uri.href, mimeType: 'text/markdown', text: tableOfContents(lib, s.id) }] }),
+      async (uri) => {
+        await lib.ready();
+        return { contents: [{ uri: uri.href, mimeType: 'text/markdown', text: tableOfContents(lib, s.id) }] };
+      },
     );
   }
 
@@ -351,7 +361,7 @@ function uniqueWorks(lib: Library, ids: string[]): Work[] {
 function tableOfContents(lib: Library, source: string): string {
   const s = lib.sources.get(source)!;
   const lines = [`# ${s.title}`, '', s.summary, '', `Cite as: ${lib.sourceCitation(s)}`, ''];
-  for (const r of lib.index.records) {
+  for (const r of lib.byId.values()) {
     if (r.source !== source || r.level > 2) continue;
     lines.push(`${r.level === 1 ? '- ' : '  - '}${r.title} (\`${r.id}\`)`);
   }

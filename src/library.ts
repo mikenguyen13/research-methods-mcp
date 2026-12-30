@@ -3,7 +3,7 @@
 
 import MiniSearch from 'minisearch';
 import { formatWork, type Style } from './cite.ts';
-import type { LibraryIndex, MethodEntry, SectionRecord, SourceMeta, Work } from './types.ts';
+import type { LibraryCore, LibraryIndex, MethodEntry, SectionRecord, SourceMeta, Work } from './types.ts';
 
 export const LANGUAGES = ['r', 'python', 'julia'] as const;
 export type Language = (typeof LANGUAGES)[number];
@@ -111,14 +111,16 @@ export function serializeSectionSearch(index: LibraryIndex): string {
   return `${header}\n${JSON.stringify(buildSectionSearch(index.records))}`;
 }
 
-async function gunzipText(bytes: Uint8Array): Promise<string> {
+export async function gunzipText(bytes: Uint8Array): Promise<string> {
   const stream = new Blob([bytes as BlobPart]).stream().pipeThrough(new DecompressionStream('gzip'));
   return new Response(stream).text();
 }
 
 export class Library {
   readonly index: LibraryIndex;
-  readonly byId: Map<string, SectionRecord>;
+  /** Number of sections, known even before they are loaded. */
+  readonly sectionCount: number;
+  private sectionsById?: Map<string, SectionRecord>;
   readonly works: Map<string, Work>;
   readonly sources: Map<string, SourceMeta>;
   /** The books' own sites; links to them are tagged for Google Analytics (see tagLink). */
@@ -131,9 +133,15 @@ export class Library {
    * loaded instead of rebuilt; either way the index is created on first search, not at startup, so
    * connections that only list tools cost almost no CPU.
    */
-  constructor(index: LibraryIndex, private searchJson?: string) {
+  constructor(
+    index: LibraryIndex,
+    private searchJson?: string,
+    private loadFull?: () => Promise<Library>,
+    sectionCount = index.records.length,
+  ) {
     this.index = index;
-    this.byId = new Map(index.records.map((r) => [r.id, r]));
+    this.sectionCount = sectionCount;
+    if (!loadFull) this.sectionsById = new Map(index.records.map((r) => [r.id, r]));
     this.works = new Map(index.works.map((w) => [w.key, w]));
     this.sources = new Map(index.sources.map((s) => [s.id, s]));
     this.sites = index.sources.map((s) => s.site).filter(Boolean);
@@ -161,6 +169,7 @@ export class Library {
   /** The section search index, loaded or built on first use. */
   private get search_(): MiniSearch<SectionRecord> {
     if (!this.sectionSearch) {
+      void this.byId; // the sections must be loaded
       const json = this.searchJson;
       this.searchJson = undefined;
       this.sectionSearch = json
@@ -186,6 +195,41 @@ export class Library {
       else console.error(`search index is for ${header.built}, not ${index.built}; rebuilding on first search`);
     }
     return new Library(index, searchJson);
+  }
+
+  /**
+   * A library that starts from the core alone and loads the sections on the first `ready()`.
+   * Unzipping and parsing the sections takes most of a cold start's CPU, and connections,
+   * tool lists, health checks, and web pages never read them.
+   */
+  static lazy(core: LibraryCore, loadFull: () => Promise<Library>): Library {
+    const { sections, ...rest } = core;
+    return new Library({ ...rest, records: [] }, undefined, loadFull, sections);
+  }
+
+  private loading?: Promise<void>;
+
+  /** Resolves once the sections are in memory. Await it before anything that reads them. */
+  ready(): Promise<void> {
+    if (this.sectionsById) return Promise.resolve();
+    this.loading ??= this.loadFull!().then(
+      (full) => {
+        this.index.records = full.index.records;
+        this.searchJson = full.searchJson;
+        this.sectionsById = full.byId;
+      },
+      (err) => {
+        this.loading = undefined; // let the next request try again
+        throw err;
+      },
+    );
+    return this.loading;
+  }
+
+  /** Sections by id. Throws before `ready()` so a missing await cannot pass as an empty library. */
+  get byId(): Map<string, SectionRecord> {
+    if (!this.sectionsById) throw new Error('library sections are not loaded; await lib.ready() first');
+    return this.sectionsById;
   }
 
   // -------------------------------------------------------------------------

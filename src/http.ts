@@ -46,7 +46,7 @@ function llmsTxt(lib: Library): string {
     '- plan_analysis, write_methods_section, explain_method: plan an analysis, draft a methods section, or explain a method, with references.',
     '- explore_alternatives: brainstorm research questions, designs, or cases away from the conventional answer, with random cues from Recoding-Decoding (Luo, King, Puett, and Smith 2026, https://gking.harvard.edu/quest/), then ground each idea in a design.',
     '',
-    `## Sources (${lib.index.records.length.toLocaleString('en-US')} sections)`,
+    `## Sources (${lib.sectionCount.toLocaleString('en-US')} sections)`,
     '',
     ...sources,
     '',
@@ -73,13 +73,17 @@ function withCors(res: Response): Response {
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
 }
 
-const html = (body: string) => new Response(body, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'public, max-age=3600' } });
+// Pages and icons change only with a deployment, which clears Vercel's CDN cache, so the CDN
+// keeps them for a day and repeat visits do not run the function. Other hosts ignore the header.
+const CDN = { 'vercel-cdn-cache-control': 'max-age=86400' };
+
+const html = (body: string) => new Response(body, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'public, max-age=3600', ...CDN } });
 
 // Clients and directories show the server's icon (from serverInfo.icons or the
 // site favicon) next to its name; link previews use the Open Graph image.
 const bytes = (b64: string) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
 const asset = (body: BodyInit, type: string) => () =>
-  new Response(body, { headers: { 'content-type': type, 'cache-control': 'public, max-age=86400', 'access-control-allow-origin': '*' } });
+  new Response(body, { headers: { 'content-type': type, 'cache-control': 'public, max-age=86400', 'access-control-allow-origin': '*', ...CDN } });
 const ASSETS: Record<string, () => Response> = {
   '/favicon.ico': asset(bytes(FAVICON_ICO_BASE64), 'image/x-icon'),
   '/icon.svg': asset(ICON_SVG, 'image/svg+xml'),
@@ -229,13 +233,13 @@ export function createApp(lib: Library, opts: AppOptions = {}): (req: Request) =
       case '/stats.json':
         return statsJson(req, url, opts);
       case '/health':
-        return Response.json({ ok: true, name: SERVER_NAME, version: VERSION, sections: lib.index.records.length, built: lib.index.built });
+        return Response.json({ ok: true, name: SERVER_NAME, version: VERSION, sections: lib.sectionCount, built: lib.index.built });
       case '/robots.txt':
         return new Response(`User-agent: *\nAllow: /\n\nSitemap: ${PUBLIC_ORIGIN}/sitemap.xml\n`, { headers: { 'content-type': 'text/plain' } });
       case '/sitemap.xml':
-        return new Response(sitemap(lib), { headers: { 'content-type': 'application/xml', 'cache-control': 'public, max-age=86400' } });
+        return new Response(sitemap(lib), { headers: { 'content-type': 'application/xml', 'cache-control': 'public, max-age=86400', ...CDN } });
       case '/llms.txt':
-        return new Response(llmsTxt(lib), { headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'public, max-age=3600' } });
+        return new Response(llmsTxt(lib), { headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'public, max-age=3600', ...CDN } });
       default:
         return ASSETS[path]?.() ?? new Response('Not found', { status: 404 });
     }
