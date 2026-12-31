@@ -1,6 +1,6 @@
 {
   "name": "research-methods",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Research methods for AI assistants: study design guidance, R and Python code, and citations",
   "mcpServers": {
     "research-methods": {
