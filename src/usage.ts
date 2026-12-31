@@ -10,7 +10,7 @@ const PREFIX = 'usage:';
 const TTL_SECONDS = 400 * 86_400;
 
 // Names outside these sets are counted as "other" so arbitrary input cannot add fields.
-const TOOLS = new Set(['choose_method', 'search', 'fetch', 'get_code', 'cite', 'list_sources']);
+const TOOLS = new Set(['choose_method', 'search', 'fetch', 'get_code', 'cite', 'list_sources', 'audit_inference', 'check_statistics', 'check_data', 'check_chart']);
 const PROMPTS = new Set(['plan_analysis', 'write_methods_section', 'explain_method', 'explore_alternatives']);
 
 /**

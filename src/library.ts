@@ -443,11 +443,16 @@ export class Library {
       .map(([id]) => this.index.methods.find((m) => m.id === id)!);
   }
 
-  describeMethod(m: MethodEntry, language?: Language) {
-    const sections = m.sections
+  /** Links and citations for a curated list of section ids. */
+  readings(ids: string[], campaign: string) {
+    return ids
       .map((id) => this.byId.get(id))
       .filter((r): r is SectionRecord => Boolean(r))
-      .map((r) => ({ id: r.id, title: r.title, url: this.link(r.url, 'choose_method'), source: r.source, languages: r.langs, cite_as: this.citeAs(r) }));
+      .map((r) => ({ id: r.id, title: r.title, url: this.link(r.url, campaign), source: r.source, languages: r.langs, cite_as: this.citeAs(r) }));
+  }
+
+  describeMethod(m: MethodEntry, language?: Language) {
+    const sections = this.readings(m.sections, 'choose_method');
     const packages = language
       ? { [language]: m.packages[language as 'r' | 'python'] ?? [] }
       : m.packages;

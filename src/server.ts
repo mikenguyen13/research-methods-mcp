@@ -5,7 +5,11 @@ import * as z from 'zod';
 import pkg from '../package.json' with { type: 'json' };
 import { formatWork, STYLES } from './cite.ts';
 import { DEFAULT_IDEAS, drawCues, exploreAlternativesText, ideaCount, MAX_IDEAS, MIN_IDEAS } from './creativity.ts';
+import { lintChart } from './chart.ts';
+import { runStatisticCheck, STATISTIC_CHECKS } from './checks.ts';
+import { auditStudyText, ERROR_IDS, INFERENCE_ERRORS } from './errors.ts';
 import { LANGUAGES, type Library } from './library.ts';
+import { profileColumn, TESTS } from './stats.ts';
 import type { Work } from './types.ts';
 
 export const SERVER_NAME = 'research-methods-mcp';
@@ -29,6 +33,8 @@ const INSTRUCTIONS = `Research Methods Library: searchable sections, runnable R 
 The library is relevant whenever a user asks how to analyze data or answer a research question: which statistical test, model, or study design fits their data; how to estimate a causal or treatment effect; how to check assumptions or robustness; how to plan an experiment or compute sample size; how to write analysis code in R or Python; or how to cite a method.
 
 For a study-design question, start with choose_method. To read the material, use search and then fetch. For runnable code, use get_code. For a reference list, use cite with the ids of the sections you used. Every result includes the section URL and the citation of the work it comes from.
+
+To review or critique a study, start with audit_inference, which covers seven kinds of inferential error: measurement, data-generating process, causality, sample size and variance, missing data, outliers, and data visualization. Use check_statistics for reported numbers, check_data for one variable, and check_chart for a figure.
 
 For an open-ended search at the start of a project (research topics, study designs, cases, survey questions, robustness checks), the explore_alternatives prompt asks for ideas away from the conventional answer, using random cues from Recoding-Decoding (Luo, King, Puett, and Smith 2026, https://gking.harvard.edu/quest/), and then grounds each idea in choose_method.`;
 
@@ -264,7 +270,168 @@ export function createServer(lib: Library): McpServer {
     },
   );
 
+  // --- audit_inference ------------------------------------------------------
+  server.registerTool(
+    'audit_inference',
+    {
+      title: 'Audit a study for inferential errors',
+      description:
+        'Checklist for reviewing a study, analysis, paper, or figure for seven kinds of inferential error: measurement, data-generating process, causality, sample size and variance, missing data, outliers, and data visualization. For each kind it returns how the error distorts a conclusion, questions to ask, diagnostics, remedies, R and Python packages, the checks this server can run, and library sections. Suited to requests to critique, review, or stress-test an empirical claim. It does not read the study; the assistant applies the checklist.',
+      inputSchema: z.object({
+        errors: z.array(z.enum(ERROR_IDS)).min(1).optional().describe('Kinds of error to cover (default: all seven).'),
+        language: Language.optional().describe('Only list packages for this language.'),
+      }),
+      annotations: { title: 'Audit a study for inferential errors', ...READ_ONLY },
+    },
+    async ({ errors, language }) => {
+      await lib.ready();
+      const chosen = INFERENCE_ERRORS.filter((e) => !errors || errors.includes(e.id)).map(({ sections, packages, ...e }) => ({
+        ...e,
+        packages: language ? { [language]: packages[language as 'r' | 'python'] ?? [] } : packages,
+        sections: lib.readings(sections, 'audit_inference'),
+      }));
+      const lines: string[] = [];
+      for (const [i, e] of chosen.entries()) {
+        const pk = Object.entries(e.packages).filter(([, v]) => v.length).map(([k, v]) => `${k === 'r' ? 'R' : 'Python'}: ${v.join(', ')}`);
+        lines.push(`## ${i + 1}. ${e.name}`, e.mistake, '**Ask:**', ...e.questions.map((q) => `- ${q}`), '**Diagnose:**', ...e.diagnostics.map((d) => `- ${d}`), '**Remedies:**', ...e.remedies.map((d) => `- ${d}`),
+          `**Run here:** ${e.checks.join('; ')}`, ...(pk.length ? [`**Packages:** ${pk.join(' | ')}`] : []), '**Readings:**', ...e.sections.map((s) => `- [${s.title}](${s.url}) (id: \`${s.id}\`)`), '');
+      }
+      const sources = uniqueWorks(lib, chosen.flatMap((e) => e.sections.map((s) => s.id))).map((w) => formatWork(w, 'apa'));
+      lines.push('## Sources', ...sources.map((s) => `- ${s}`));
+      return markdown(lines.join('\n'), { errors: chosen, sources });
+    },
+  );
+
+  // --- check_statistics -----------------------------------------------------
+  const positive = z.number().positive();
+  const share = z.number().gt(0).lt(1);
+  server.registerTool(
+    'check_statistics',
+    {
+      title: 'Check reported statistics',
+      description:
+        'Compute one check from summary statistics, without raw data. Checks and their required inputs: ' +
+        '"p_value" recomputes a p-value from a test statistic, as statcheck does (test, statistic, df1 for t, chi2, r, and f, df2 for f; optional reported_p); ' +
+        '"grim" tests whether a mean of integer responses is possible at this sample size (mean, n); ' +
+        '"retrodesign" gives power, wrong-sign probability, and exaggeration (true_effect, se); ' +
+        '"sample_size" plans a two-arm comparison of means (sd, and effect or n; optional cluster_size, icc); ' +
+        '"attenuation" corrects an estimate for unreliability (estimate, kind, reliability_x); ' +
+        '"e_value" gives the unmeasured confounding needed to explain away a risk ratio (risk_ratio); ' +
+        '"robustness_value" does the same for a regression coefficient (statistic, df1); ' +
+        '"missing_bounds" gives worst-case bounds on a treatment effect with missing outcomes (mean1, observed1, total1, mean0, observed0, total0, min, max).',
+      inputSchema: z.object({
+        check: z.enum(STATISTIC_CHECKS).describe('Which check to run.'),
+        alpha: share.optional().describe('Two-sided significance level (default 0.05).'),
+        test: z.enum(TESTS).optional().describe('p_value: the test statistic reported.'),
+        statistic: z.number().optional().describe('p_value: the value of the statistic. robustness_value: the t statistic of the coefficient.'),
+        df1: positive.optional().describe('p_value: degrees of freedom (numerator for f). robustness_value: residual degrees of freedom.'),
+        df2: positive.optional().describe('p_value: denominator degrees of freedom for f.'),
+        reported_p: z.number().min(0).max(1).optional().describe('p_value: the p-value in the paper.'),
+        relation: z.enum(['=', '<', '>']).optional().describe('p_value: how the p-value was reported (default =).'),
+        decimals: z.number().int().min(0).max(8).optional().describe('Decimals reported for the statistic (p_value) or mean (grim), including trailing zeros (default 2).'),
+        p_decimals: z.number().int().min(1).max(8).optional().describe('p_value: decimals reported for the p-value (default 3).'),
+        mean: z.number().optional().describe('grim: the reported mean.'),
+        n: z.number().int().positive().optional().describe('grim: sample size of the mean. sample_size: units per arm, to get the minimum detectable effect.'),
+        items: z.number().int().positive().optional().describe('grim: number of integer items averaged into the score (default 1).'),
+        true_effect: z.number().optional().describe('retrodesign: a plausible true effect from prior evidence, not the estimate of this study.'),
+        se: positive.optional().describe('retrodesign: standard error of the estimate.'),
+        effect: z.number().optional().describe('sample_size: smallest effect of interest, in outcome units.'),
+        sd: positive.optional().describe('sample_size: standard deviation of the outcome.'),
+        power: share.optional().describe('sample_size: target power (default 0.8).'),
+        cluster_size: z.number().min(1).optional().describe('sample_size: units per cluster when clusters are assigned (default 1).'),
+        icc: z.number().min(0).max(1).optional().describe('sample_size: intraclass correlation (default 0).'),
+        estimate: z.number().optional().describe('attenuation: the observed correlation or slope.'),
+        kind: z.enum(['correlation', 'slope']).optional().describe('attenuation: type of estimate.'),
+        reliability_x: z.number().gt(0).max(1).optional().describe('attenuation: reliability of the predictor.'),
+        reliability_y: z.number().gt(0).max(1).optional().describe('attenuation: reliability of the outcome, used for correlations (default 1).'),
+        risk_ratio: positive.optional().describe('e_value: the estimated risk ratio.'),
+        ci_low: positive.optional().describe('e_value: lower confidence limit.'),
+        ci_high: positive.optional().describe('e_value: upper confidence limit.'),
+        mean1: z.number().optional().describe('missing_bounds: observed mean in the treated arm.'),
+        observed1: positive.optional().describe('missing_bounds: treated units with an outcome.'),
+        total1: positive.optional().describe('missing_bounds: treated units assigned.'),
+        mean0: z.number().optional().describe('missing_bounds: observed mean in the control arm.'),
+        observed0: positive.optional().describe('missing_bounds: control units with an outcome.'),
+        total0: positive.optional().describe('missing_bounds: control units assigned.'),
+        min: z.number().optional().describe('missing_bounds: lowest possible outcome.'),
+        max: z.number().optional().describe('missing_bounds: highest possible outcome.'),
+      }),
+      annotations: { title: 'Check reported statistics', ...READ_ONLY },
+    },
+    async ({ check, ...inputs }) => {
+      const r = runStatisticCheck(check, inputs);
+      if ('error' in r) return fail(r.error);
+      await lib.ready();
+      const e = INFERENCE_ERRORS.find((x) => x.id === r.kind)!;
+      const readings = lib.readings(e.sections, 'check_statistics');
+      const lines = [r.conclusion, '', `**Assumes:** ${r.assumes}`, `**Method:** ${r.method}`, '**Readings:**', ...readings.map((s) => `- [${s.title}](${s.url}) (id: \`${s.id}\`)`)];
+      return markdown(lines.join('\n'), { check, ...r, readings });
+    },
+  );
+
+  // --- check_data -----------------------------------------------------------
+  server.registerTool(
+    'check_data',
+    {
+      title: 'Screen a variable',
+      description:
+        'Screen the values of one numeric variable for missing data, outliers and their effect on the mean, and signs of the measurement and data-generating process: skewness, overdispersion and excess zeros in counts, ceiling or floor effects, and heaping on round numbers. Returns summary statistics, flagged positions, and what to do next. Send only the numbers, never names, identifiers, or confidential records; for sensitive or large data, run local code from get_code instead.',
+      inputSchema: z.object({
+        values: z.array(z.number().nullable()).min(3).max(5000).describe('The values in order, with null for missing. Recode missing-value codes such as 99 or -9 to null first.'),
+      }),
+      annotations: { title: 'Screen a variable', ...READ_ONLY },
+    },
+    async ({ values }) => {
+      if (values.filter((v) => v !== null).length < 3) return fail('At least 3 values must be observed.');
+      const p = profileColumn(values);
+      const f = (v: number) => String(+v.toPrecision(5));
+      const lines = [
+        `n = ${p.n}, missing = ${p.missing}, mean = ${f(p.mean)}, median = ${f(p.median)}, SD = ${f(p.sd)}, range = ${f(p.min)} to ${f(p.max)}, 10% trimmed mean = ${f(p.trimmed_mean_10pct)}, skewness = ${f(p.skewness)}`, '',
+        ...(p.findings.length ? p.findings.map((x) => `- **${x.error.replaceAll('_', ' ')}:** ${x.finding} ${x.next}`) : ['No screen was triggered. This is not evidence that the variable is free of error: one variable cannot show bias, influence in a regression, or why values are missing.']),
+        ...(p.outliers.length ? ['', `Flagged values (position: value): ${p.outliers.map((o) => `${o.position}: ${f(o.value)}`).join(', ')}`] : []),
+      ];
+      return markdown(lines.join('\n'), p);
+    },
+  );
+
+  // --- check_chart ----------------------------------------------------------
+  server.registerTool(
+    'check_chart',
+    {
+      title: 'Check a chart for misleading design',
+      description:
+        'Check a chart, given as a Vega-Lite specification, for design choices that mislead: truncated or inverted axes, dual axes, bars on log scales, data outside the axis range, means without uncertainty, unlabeled axes, and rainbow color scales. For a figure made in ggplot2, matplotlib, or another tool, describe it as a small Vega-Lite specification with its marks, encodings, and axis domains. Data rows are optional.',
+      inputSchema: z.object({
+        spec: z.record(z.string(), z.unknown()).describe('Vega-Lite specification, e.g. {"mark": "bar", "encoding": {"x": {"field": "group"}, "y": {"field": "sales", "type": "quantitative", "scale": {"domain": [90, 100]}}}}.'),
+      }),
+      annotations: { title: 'Check a chart for misleading design', ...READ_ONLY },
+    },
+    async ({ spec }) => {
+      const r = lintChart(spec);
+      if (!r.views) return fail('No chart found: the specification needs a "mark" and an "encoding", possibly inside "layer", "concat", or "spec".');
+      const lines = r.issues.length
+        ? r.issues.map((i) => `- **${i.severity}, ${i.rule}** (${i.where}): ${i.issue} ${i.fix}`)
+        : ['No rule was triggered. The rules read the specification, not the picture, so overplotting, misleading titles, and selective samples still need a look.'];
+      await lib.ready();
+      const readings = lib.readings(INFERENCE_ERRORS.find((e) => e.id === 'visualization')!.sections, 'check_chart');
+      return markdown([...lines, '', '**Readings:**', ...readings.map((s) => `- [${s.title}](${s.url}) (id: \`${s.id}\`)`)].join('\n'), { ...r, readings });
+    },
+  );
+
   // --- prompts --------------------------------------------------------------
+  server.registerPrompt(
+    'audit_study',
+    {
+      title: 'Audit a study for inferential errors',
+      description: 'Review a study for seven kinds of inferential error, from measurement to data visualization, and rank the problems found.',
+      argsSchema: z.object({
+        study: z.string().describe('The claim, design, data, and analysis to review.'),
+        materials: z.string().optional().describe('Reported statistics, data, or a description of the figures.'),
+      }),
+    },
+    ({ study, materials }) => userPrompt(auditStudyText(study, materials)),
+  );
+
   server.registerPrompt(
     'plan_analysis',
     {
