@@ -229,7 +229,7 @@ methods:
     assumptions: [Conditional independence given the controls, Overlap, Cross-fitting]
     keywords: [double machine learning, dml, debiased machine learning, cross-fitting, high-dimensional controls, partially linear model, chernozhukov, panel fixed effects with many controls]
     sections: [data_analysis:sec-ml-causal#sec-double-ml, data_analysis:sec-mediation#double-machine-learning-for-mediation, credit_score:chapters/28-causal-credit]
-    packages: { r: [DoubleML, hdm, xtdml], python: [doubleml, econml] }
+    packages: { r: [DoubleML, hdm, xtdml, xtifedml], python: [doubleml, econml] }
 
   - id: hte
     name: Heterogeneous treatment effects and causal forests
