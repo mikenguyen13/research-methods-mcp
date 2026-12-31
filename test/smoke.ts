@@ -17,7 +17,7 @@ import { createApp } from '../src/http.ts';
 import { resetJwksCache } from '../src/oidc.ts';
 import { configureWebAnalytics } from '../src/pages.ts';
 import { clientLabel, describeCall, sampleField, sourceLabel, usageFields, type UsageStore } from '../src/usage.ts';
-import { bingCoverage, bingDate, bioMilestones, bookSites, coveringProperty, dedupe, MEASURES, mcpRows, orcidWorks, reachRows, scorecardRows, searchSites, seriesVolumes, storedCitations, withSite, workCitations } from '../scripts/sync-stats.ts';
+import { bingCoverage, bingDate, bioMilestones, bookSites, coveringProperty, dedupe, MEASURES, mcpRows, orcidWorks, reachRows, scorecardRows, searchSites, seriesVolumes, MCP_DAILY_HEADER, storedCitations, withSite, workCitations } from '../scripts/sync-stats.ts';
 import { INFERENCE_ERRORS } from '../src/errors.ts';
 import { Library } from '../src/library.ts';
 import { loadLibrary } from '../src/load.ts';
@@ -629,6 +629,14 @@ for (const p of ['/icon.png', '/icon-192.png', '/apple-touch-icon.png', '/favico
     check((await run(() => true)) === 'sampled:other|none|http-get,sampled:other|none|tools/list', 'sampled requests reach the store');
     check((await run(() => false)) === '', 'requests outside the sample record nothing');
     const { requests } = mcpRows([{ date: '2027-02-01', counts: { 'sampled:claude|2026-07-28|tools/list': 3 } }]);
+    // Rows stored before 0.2.0 keep their place: new tool columns come after the original 14.
+    const { daily } = mcpRows([{ date: '2027-02-01', counts: { 'tool:other': 2, 'tool:check_chart': 7, 'resource:read': 5 } }]);
+    const at = (name: string) => daily[0][MCP_DAILY_HEADER.indexOf(name)];
+    check(
+      MCP_DAILY_HEADER.slice(11, 14).join() === 'tool_other,prompts,resource_reads' && daily[0].length === MCP_DAILY_HEADER.length &&
+        at('tool_other') === 2 && at('resource_reads') === 5 && at('tool_check_chart') === 7,
+      `mcp_daily columns are only added at the end: ${MCP_DAILY_HEADER}`,
+    );
     check(JSON.stringify(requests) === '[["2027-02-01","claude","2026-07-28","tools/list",3,300]]', 'sampled requests become dashboard rows');
   }
   check((await plain(new Request('http://x/stats?key=k3y'))).status === 404, '/stats does not exist without a usage store');

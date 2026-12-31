@@ -90,7 +90,7 @@ re-read only the last three days. The sheet gets these tabs:
 
 | Tab | One row per |
 | --- | --- |
-| `mcp_daily` | day: connections (split into `app_connections` from AI applications and `bot_connections` from directory crawlers and monitors), tool calls, calls per tool, prompts, resource reads |
+| `mcp_daily` | day: connections (split into `app_connections` from AI applications and `bot_connections` from directory crawlers and monitors), tool calls, calls per tool, prompts, resource reads, then calls per tool added since version 0.2.0 |
 | `mcp_clients` | day and client name, with its kind (`app` or `bot`) |
 | `mcp_src` | day and `?src=` label on the endpoint URL (see "Source labels" in `docs/LISTING.md`): connections, tool calls |
 | `mcp_requests` | day, agent (`claude` or `other`), protocol version, and request type: the count in a random sample of one `/mcp` request in 100, and the estimated total (100 times the count) |
@@ -127,7 +127,8 @@ are still written. A book site that fails keeps its previous numbers.
      control (default: last 28 days).
    - **MCP**: scorecards for `tool_calls` and `app_connections` with "compare to
      previous period"; a time series of `tool_calls` by `date`; a bar chart of
-     `tool_search`, `tool_fetch`, `tool_choose_method`, `tool_get_code`, `tool_cite`.
+     `tool_search`, `tool_fetch`, `tool_choose_method`, `tool_get_code`, `tool_cite`,
+     `tool_audit_inference`, `tool_check_statistics`, `tool_check_data`, `tool_check_chart`.
    - **Books**: a table from `books_daily` with dimension `book` and metrics `views`,
      `sessions`, `new_users` (sorted by views); a time series of `views` by `date`
      with breakdown `book`.
@@ -283,6 +284,8 @@ Rotate the key in Bing (delete, generate, update the secret) if it may have leak
   `APP_CLIENTS` in `scripts/sync-stats.ts`. Regular runs only reclassify the last three
   days; to reclassify history, clear the `mcp_daily` and `mcp_clients`
   tabs and run the workflow (it backfills from Redis, which keeps about 13 months).
+- **A new tool.** Add its name to the end of `NEW_TOOLS` in `scripts/sync-stats.ts`. Stored
+  rows are kept by position, so a column added anywhere else shifts older rows.
 - **A new book site.** Add its Analytics property id to `GA_PROPERTIES` and its
   repository to `sources.yml`.
 - **GitHub pauses scheduled workflows** in a public repository after 60 days without a

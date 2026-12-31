@@ -64,7 +64,13 @@ const APP_CLIENTS = [
   'mistral', 'jetbrains', 'junie', 'coda-agent-runtime', 'trae', 'qodo', 'augment', 'witsy',
 ];
 
-const TOOLS = ['search', 'fetch', 'choose_method', 'get_code', 'cite', 'list_sources', 'audit_inference', 'check_statistics', 'check_data', 'check_chart', 'other'];
+const TOOLS = ['search', 'fetch', 'choose_method', 'get_code', 'cite', 'list_sources', 'other'];
+/** Tools added later. Stored rows are kept by position, so new columns go last; only append here. */
+const NEW_TOOLS = ['audit_inference', 'check_statistics', 'check_data', 'check_chart'];
+export const MCP_DAILY_HEADER = [
+  'date', 'connections', 'app_connections', 'bot_connections', 'tool_calls',
+  ...TOOLS.map((t) => `tool_${t}`), 'prompts', 'resource_reads', ...NEW_TOOLS.map((t) => `tool_${t}`),
+];
 /** Columns of the hand-kept experiment log (one row per experiment in the growth plan). */
 const EXPERIMENTS_HEADER = ['id', 'channel', 'change', 'metric', 'start', 'end', 'baseline', 'target', 'result', 'decision'];
 interface PlannedExperiment {
@@ -351,6 +357,7 @@ export function mcpRows(days: { date: string; counts: Record<string, number> }[]
       ...TOOLS.map((t) => counts[`tool:${t}`] ?? 0),
       prompts,
       counts['resource:read'] ?? 0,
+      ...NEW_TOOLS.map((t) => counts[`tool:${t}`] ?? 0),
     ]);
   }
   return { daily, clients, sources, requests };
@@ -377,11 +384,7 @@ async function syncMcp(sheet: Sheet) {
   const { daily, clients, sources, requests } = mcpRows(await mcpDays(dates));
   const fresh = new Set(dates);
   written.mcp = merge(stored, daily, fresh);
-  await sheet.write(
-    'mcp_daily',
-    ['date', 'connections', 'app_connections', 'bot_connections', 'tool_calls', ...TOOLS.map((t) => `tool_${t}`), 'prompts', 'resource_reads'],
-    written.mcp,
-  );
+  await sheet.write('mcp_daily', MCP_DAILY_HEADER, written.mcp);
   written.clients = merge(await sheet.read('mcp_clients'), clients, fresh);
   await sheet.write('mcp_clients', ['date', 'client', 'kind', 'connections'], written.clients);
   written.mcpSrc = merge(await sheet.read('mcp_src'), sources, fresh);
