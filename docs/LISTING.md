@@ -84,11 +84,26 @@ behind a reverse proxy.
    workflow, which builds `research-methods-mcp.mcpb` and attaches it to the
    release (locally: `npm run pack:mcpb`). Anthropic's directory no longer lists
    `.mcpb` files; users install them by opening the file.
-4. Subsequent releases: bump the version in `package.json`, `server.json` (and
-   its npm package entry, when present), `manifest.json`, and `CITATION.cff`,
-   then publish a GitHub release.
+4. Subsequent releases: bump the version in `package.json`, `package-lock.json`,
+   `server.json` (and its npm package entry, when present), `manifest.json`,
+   `CITATION.cff`, `gemini-extension.json`, and `openai-plugin/plugin.json`
+   (`npm run check-release` compares all but the lock file), update the listing copy
+   below, then publish a GitHub release.
    The `publish.yml` workflow publishes to npm (requires an `NPM_TOKEN` secret)
    and to the MCP Registry (GitHub OIDC).
+
+### Release 0.2.0 (prepared 2026-12-30, not published)
+
+New since 0.1.1: `audit_inference`, `check_statistics`, `check_data`, `check_chart`, and
+the prompts `audit_study` and `explore_alternatives`. To publish:
+
+- [ ] Wait until the hosted endpoint is back and serves the latest `main` (section 1). A
+  registry version points to that endpoint and cannot be changed afterwards.
+- [ ] Call the four new tools once from a real client.
+- [ ] **maintainer** Publish the GitHub release `v0.2.0`. This runs the **Publish** workflow.
+- [ ] **maintainer** Update the description in the Anthropic directory with the copy below.
+- [ ] **maintainer** Create release 0.2.0 on Glama (Admin → Releases).
+- [ ] Update the version in the Official MCP Registry and Glama entries in section 4.
 
 ## 3. Listing copy
 
@@ -97,15 +112,17 @@ behind a reverse proxy.
 - **Short description (200 characters maximum):** Recommends study designs for a research question, states the assumptions to verify, and returns runnable R and Python code with a citation for every source. Causal inference, econometrics, and more.
 - **Description (2,000 characters maximum):**
 
-  > The Research Methods Library is a Model Context Protocol server that grounds AI assistants in approximately 19,000 sections of methodological texts by Mike Nguyen: A Guide on Data Analysis and its Springer volumes; Advanced Data Analysis; causalverse, an R package for causal inference; Credit Scoring: Theory, Methods, and Practice; Marketing Research: A Technical and Academic Treatment; Social Science Theory: A Field Guide to the Theories, Effects, and Frameworks Behind Research and Business; Meta-Analysis: A Practical and Modern Guide with R; Applying Tidy Finance with Python to Vietnam; AI in Action; and peer-reviewed research articles.
+  > The Research Methods Library is a Model Context Protocol server that grounds AI assistants in approximately 20,000 sections of methodological texts by Mike Nguyen: A Guide on Data Analysis and its Springer volumes; Advanced Data Analysis; causalverse, an R package for causal inference; regsensitivity, an R package for sensitivity analysis to omitted variable bias; Credit Scoring: Theory, Methods, and Practice; Marketing Research: A Technical and Academic Treatment; Social Science Theory: A Field Guide to the Theories, Effects, and Frameworks Behind Research and Business; Meta-Analysis: A Practical and Modern Guide with R; Applying Tidy Finance with Python to Vietnam; AI in Action; and peer-reviewed research articles.
   >
-  > Given a research question, choose_method recommends candidate designs (difference-in-differences, synthetic control, regression discontinuity, instrumental variables, matching, double machine learning, and 60 others), stating when each applies, the identifying assumptions to verify, and the R and Python packages that implement it. search and fetch retrieve the underlying sections; get_code returns runnable R, Python, or Julia code; cite formats references in APA, Chicago, MLA, Harvard, BibTeX, or RIS for the sections consulted.
+  > Given a research question, choose_method recommends candidate designs (difference-in-differences, synthetic control, regression discontinuity, instrumental variables, matching, double machine learning, and 61 others), stating when each applies, the identifying assumptions to verify, and the R and Python packages that implement it. search and fetch retrieve the underlying sections; get_code returns runnable R, Python, or Julia code; cite formats references in APA, Chicago, MLA, Harvard, BibTeX, or RIS for the sections consulted.
+  >
+  > Four tools review finished work. audit_inference returns a checklist for seven kinds of inferential error; check_statistics recomputes p-values and runs GRIM, power, and sensitivity checks from reported numbers; check_data screens one variable; check_chart checks a Vega-Lite chart for misleading design.
   >
   > Every result links to the specific section and carries the citation of the work from which it is drawn. All tools are read-only, no account or API key is required, and the service stores no information about its users.
 
 - **Categories / tags:** Research, Education, Data science, Statistics, Developer tools
 - **Icon:** `assets/icon.png` (512×512) and `assets/icon-400.png` (400×400, for Cline). The server serves the icon at https://research-methods-mcp.vercel.app/icon.png (512×512) and /icon.svg, a multi-size /favicon.ico, Apple touch and manifest icons, and a 1200×630 link-preview image at /og.png; it also advertises the icons in its MCP serverInfo. Use the icon.png URL wherever a directory asks for a custom icon URL. All of these are rendered from `assets/icon.svg` by `npm run build:icons`.
-- **Privacy policy:** https://research-methods-mcp.vercel.app/privacy. Since 2026-11-09 the hosted endpoint keeps anonymous daily usage totals (connections by client name, calls per tool, and a 1% sample of request types; no arguments, IP addresses, or session identifiers) in Upstash Redis (`research-methods-usage`, connected to the Vercel project with the `KV` prefix) and the HTML pages load Vercel Web Analytics (cookieless); the policy describes both. Google Analytics is deliberately off to avoid cookies: a GA4 property "Research Methods Library" (`G-1CNQQCECR2`) exists in the maintainer's GA account but `GA_MEASUREMENT_ID` is not set. `STATS_KEY` is not set either, so `/stats` returns 404 (a key in a URL ends up in browser history and request logs); read the counts in Vercel → Storage → `research-methods-usage` → Browser. See "Usage analytics" in the README.
+- **Privacy policy:** https://research-methods-mcp.vercel.app/privacy. Since 2026-11-09 the hosted endpoint keeps anonymous daily usage totals (connections by client name, calls per tool, and a 1% sample of request types; no arguments, IP addresses, or session identifiers) in Upstash Redis (`research-methods-usage`, connected to the Vercel project with the `KV` prefix) and the HTML pages load Vercel Web Analytics (cookieless); the policy describes both. `check_data` receives the values of one variable; they are processed in memory and not stored, and the policy asks users not to send confidential records. Google Analytics is deliberately off to avoid cookies: a GA4 property "Research Methods Library" (`G-1CNQQCECR2`) exists in the maintainer's GA account but `GA_MEASUREMENT_ID` is not set. `STATS_KEY` is not set either, so `/stats` returns 404 (a key in a URL ends up in browser history and request logs); read the counts in Vercel → Storage → `research-methods-usage` → Browser. See "Usage analytics" in the README.
 - **Terms of use:** https://research-methods-mcp.vercel.app/terms
 - **Support:** https://github.com/mikenguyen13/research-methods-mcp/issues
 - **Documentation:** https://github.com/mikenguyen13/research-methods-mcp#readme
@@ -119,7 +136,7 @@ Positive (the assistant should use the tools):
 2. "Show me R code for a sharp regression discontinuity with rdrobust." → `get_code` returns `rdrobust` code with a link and citation.
 3. "What is the weak instruments problem and how do I test for it?" → `search` then `fetch` on the weak instruments section; the answer cites A Guide on Data Analysis.
 4. "Give me BibTeX for the sources you used." → `cite` with `style: bibtex` returns `@book` / `@manual` entries.
-5. "Which Python packages fit a probability-of-default scorecard?" → `choose_method` returns credit scorecards (`optbinning`, `scikit-learn`) with the Credit Scoring chapter.
+5. "A paper reports a mean of 3.48 on a single 1 to 7 item answered by 20 people. Is that mean possible?" → `check_statistics` runs the GRIM test and reports that the mean is not possible with 20 integer answers.
 
 Negative (the assistant should not use the tools):
 

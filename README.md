@@ -63,7 +63,7 @@ Each response links to the specific section consulted and carries the citation o
 
 | Tool | What it does |
 | --- | --- |
-| `choose_method` | Matches a research question to methods, with when to use each, key assumptions, R and Python packages, and readings. 66 curated methods. |
+| `choose_method` | Matches a research question to methods, with when to use each, key assumptions, R and Python packages, and readings. 67 curated methods. |
 | `search` | Finds sections across all works, with links, snippets, code languages, and a citation. Compatible with ChatGPT deep research. |
 | `fetch` | Reads a section in full, with its code, link, and citation. Compatible with ChatGPT deep research. |
 | `get_code` | Runnable R, Python, or Julia code for a task, with the packages it uses. |

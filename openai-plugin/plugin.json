@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "research-methods-library",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Study design recommendations, runnable R and Python code, and citations from methodological textbooks and research articles.",
   "author": {
     "name": "Mike Nguyen",
@@ -16,13 +16,15 @@
       "interface": {
         "displayName": "Research Methods Library",
         "shortDescription": "Study designs, code, citations",
-        "longDescription": "The Research Methods Library grounds answers in approximately 19,000 sections of methodological texts by Mike Nguyen: A Guide on Data Analysis and its Springer volumes; Advanced Data Analysis; causalverse, an R package for causal inference; regsensitivity, an R package for sensitivity analysis to omitted variable bias; Credit Scoring: Theory, Methods, and Practice; Marketing Research: A Technical and Academic Treatment; Social Science Theory: A Field Guide to the Theories, Effects, and Frameworks Behind Research and Business; Meta-Analysis: A Practical and Modern Guide with R; Applying Tidy Finance with Python to Vietnam; AI in Action; and peer-reviewed research articles.\n\nGiven a research question, it recommends candidate designs (difference-in-differences, synthetic control, regression discontinuity, instrumental variables, matching, double machine learning, and 60 others), stating when each applies, the identifying assumptions to verify, and the R and Python packages that implement it. It retrieves the underlying sections, returns runnable R, Python, or Julia code, and formats references in APA, Chicago, MLA, Harvard, BibTeX, or RIS for the sections consulted.\n\nEvery result links to the specific section and carries the citation of the work from which it is drawn. All tools are read-only, no account or API key is required, and the service stores no information about its users.",
+        "longDescription": "The Research Methods Library grounds answers in approximately 20,000 sections of methodological texts by Mike Nguyen: A Guide on Data Analysis and its Springer volumes; Advanced Data Analysis; causalverse, an R package for causal inference; regsensitivity, an R package for sensitivity analysis to omitted variable bias; Credit Scoring: Theory, Methods, and Practice; Marketing Research: A Technical and Academic Treatment; Social Science Theory: A Field Guide to the Theories, Effects, and Frameworks Behind Research and Business; Meta-Analysis: A Practical and Modern Guide with R; Applying Tidy Finance with Python to Vietnam; AI in Action; and peer-reviewed research articles.\n\nGiven a research question, it recommends candidate designs (difference-in-differences, synthetic control, regression discontinuity, instrumental variables, matching, double machine learning, and 61 others), stating when each applies, the identifying assumptions to verify, and the R and Python packages that implement it. It retrieves the underlying sections, returns runnable R, Python, or Julia code, and formats references in APA, Chicago, MLA, Harvard, BibTeX, or RIS for the sections consulted.\n\nIt also reviews finished work. It returns a checklist for seven kinds of inferential error, recomputes p-values and other checks from reported statistics, screens one variable for missing data and outliers, and checks a chart specification for misleading design.\n\nEvery result links to the specific section and carries the citation of the work from which it is drawn. All tools are read-only, no account or API key is required, and the service stores no information about its users.",
         "developerName": "Mike Nguyen",
         "category": "Education",
         "capabilities": [
           "Recommend study designs and their assumptions",
           "Search and read methods textbook sections",
           "Return runnable R, Python, and Julia code",
+          "Audit a study for seven kinds of inferential error",
+          "Check reported statistics, a single variable, or a chart specification",
           "Format citations in APA, Chicago, MLA, Harvard, BibTeX, or RIS"
         ],
         "websiteURL": "https://research-methods-mcp.vercel.app",
@@ -67,10 +69,10 @@
               "expected_behavior": "Returns a BibTeX entry for each work consulted, together with the links of the sections cited."
             },
             {
-              "description": "Recommend packages for a credit scorecard",
-              "prompt": "Which Python packages fit a probability-of-default scorecard?",
-              "tools_triggered": "choose_method",
-              "expected_behavior": "Recommends a credit scorecard approach with optbinning and scikit-learn and links the relevant Credit Scoring chapter."
+              "description": "Check a reported mean",
+              "prompt": "A paper reports a mean of 3.48 on a single 1 to 7 item answered by 20 people. Is that mean possible?",
+              "tools_triggered": "check_statistics",
+              "expected_behavior": "Runs the GRIM test, reports that no set of 20 integer answers gives a mean of 3.48, names the nearest possible means, and links library readings."
             }
           ],
           "negative": [
@@ -93,7 +95,7 @@
         "commerce_description": "This plugin does not sell products or process payments."
       },
       "publication": {
-        "release_notes": "Initial release: study design recommendations, section search and retrieval, runnable R, Python, and Julia code, and formatted citations drawn from methodological textbooks, an R package, and research articles."
+        "release_notes": "Initial release: study design recommendations, section search and retrieval, runnable R, Python, and Julia code, checks of reported statistics, variables, and charts, and formatted citations drawn from methodological textbooks, R packages, and research articles."
       }
     }
   }
